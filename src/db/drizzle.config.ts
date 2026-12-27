@@ -18,8 +18,11 @@ export default defineConfig({
   out: './drizzle',
   dialect: 'postgresql',
   schemaFilter: ['public'],
+  // Owned by scripts/migrate.ts, not by schema.ts; push must not drop it.
+  tablesFilter: ['!schema_migrations'],
   dbCredentials: {
     host: sqlHost,
+    port: Number(process.env['SQL_PORT'] || 5432),
     user,
     password,
     database: sqlDbName,

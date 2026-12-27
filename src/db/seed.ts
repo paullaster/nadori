@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import { sql } from 'drizzle-orm';
 import crypto from 'node:crypto';
 import { db } from './index.ts';
