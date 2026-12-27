@@ -67,6 +67,17 @@ Schedule reconciliation for callbacks or browser returns that never arrived:
 */5 * * * * cd <deploy-path> && docker compose --env-file .env.deploy -f compose.production.yaml --profile ops run --rm migrate ./node_modules/.bin/tsx scripts/reconcile-payments.ts
 ```
 
+With `ALLOW_SANDBOX_PAYMENTS=true` the site shows a test-mode notice. Before going live, set live keys,
+`MPESA_ENV=production`, `PAYPAL_MODE=live`, remove `ALLOW_SANDBOX_PAYMENTS`, then clear test records:
+
+```sql
+DELETE FROM donations WHERE gateway_mode = 'sandbox';
+UPDATE campaigns c SET
+  raised_usd_cents = COALESCE((SELECT sum(amount_usd_cents) FROM donations d WHERE d.campaign_id = c.id AND d.status = 'completed'), 0),
+  donor_count = (SELECT count(*) FROM donations d WHERE d.campaign_id = c.id AND d.status = 'completed'),
+  status = CASE WHEN status = 'funded' THEN 'active' ELSE status END;
+```
+
 Recurring giving and Google Pay are not offered: neither has a way to collect money yet. Never run `db:seed` against a real installation.
 
 ## Backups

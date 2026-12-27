@@ -76,6 +76,12 @@ export default async function ReceiptPage({
           </div>
         </div>
 
+        {receipt.gatewayMode === 'sandbox' && (
+          <p className="mt-6 rounded-lg border border-amber-500 bg-amber-100 px-4 py-2 text-sm font-semibold text-black">
+            TEST RECEIPT: no real money was contributed.
+          </p>
+        )}
+
         <div className="mt-6 flex items-center gap-2 text-sm font-medium text-[var(--accent-text)]">
           <ShieldCheck className="h-5 w-5" />
           <span>Verified contribution recorded for Nelly Noels for Mathare North ward MCA</span>

@@ -5,7 +5,7 @@ import { listCampaigns } from '@/lib/data-queries.ts';
 import { PreferencesProvider } from '@/components/client/PreferencesProvider.tsx';
 import { SiteHeader } from '@/components/SiteHeader.tsx';
 import { SiteFooter } from '@/components/SiteFooter.tsx';
-import { enabledGateways } from '@/lib/gateways.ts';
+import { enabledGateways, gatewayMode } from '@/lib/gateways.ts';
 import { gatewayLabel, type CampaignDTO } from '@/lib/types.ts';
 import './globals.css';
 
@@ -53,6 +53,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   }
 
   const methods = enabledGateways();
+  const testMode = methods.some((m) => m !== 'google_pay' && gatewayMode(m) === 'sandbox');
 
   return (
     <html
@@ -62,6 +63,11 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     >
       <body className="min-h-dvh bg-[var(--surface-canvas)] text-[var(--text-primary)] font-sans antialiased">
         <PreferencesProvider campaigns={campaigns} methods={methods}>
+          {testMode && (
+            <p role="alert" className="no-print bg-amber-300 px-4 py-2 text-center text-sm font-semibold text-black">
+              Test mode: payments on this site are not real donations yet. Please do not send money.
+            </p>
+          )}
           <SiteHeader />
           <main>{children}</main>
           <SiteFooter methods={methods.map(gatewayLabel)} />

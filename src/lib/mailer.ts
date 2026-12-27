@@ -24,6 +24,7 @@ export interface EmailReceiptPayload {
   frequency: string;
   taxYear: number;
   createdAt: Date;
+  isTest?: boolean;
 }
 
 export interface EmailReceiptResult {
@@ -35,7 +36,7 @@ export interface EmailReceiptResult {
 export async function sendTaxReceiptEmail(
   payload: EmailReceiptPayload,
 ): Promise<EmailReceiptResult> {
-  const subject = `Official Contribution Receipt ${payload.receiptNumber} — Nelly Noels for Mathare North ward MCA`;
+  const subject = `${payload.isTest ? '[TEST - no money received] ' : ''}Official Contribution Receipt ${payload.receiptNumber} — Nelly Noels for Mathare North ward MCA`;
   const taxJurisdiction = 'Campaign Contribution Ledger Record';
   const smtpHost = process.env['SMTP_HOST']?.trim();
   const smtpUser = process.env['SMTP_USER']?.trim();

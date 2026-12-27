@@ -143,6 +143,7 @@ async function complete(donation: Donation, reference: string): Promise<void> {
       frequency: 'one_time',
       taxYear: donation.taxYear,
       createdAt: donation.createdAt,
+      isTest: donation.gatewayMode === 'sandbox',
     });
     await db.insert(emailReceipts).values({
       donationId: donation.id,
