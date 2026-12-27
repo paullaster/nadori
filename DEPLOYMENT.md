@@ -37,7 +37,7 @@ Create one GitHub Environment per installation (e.g. `production`) and add revie
 | --- | --- |
 | `DEPLOY_SSH_PRIVATE_KEY` | Dedicated passphrase-less Ed25519 deploy key |
 | `DEPLOY_KNOWN_HOSTS` | Pinned host key line (`ssh-keyscan -p <port> <host>`) |
-| `GHCR_READ_TOKEN` | Fine-grained token with `read:packages` access |
+| `GHCR_READ_TOKEN` | Only for private packages: classic token with `read:packages` |
 
 ## Server Files (Never Stored in GitHub Actions)
 

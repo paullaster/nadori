@@ -121,12 +121,8 @@ jobs:
 
       - name: Verify required environment secrets
         env:
-          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
-          GHCR_USERNAME: ${{ vars.GHCR_USERNAME }}
           DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
         run: |
-          test -n "$GHCR_READ_TOKEN" || { echo 'Set GHCR_READ_TOKEN in the selected GitHub Environment.'; exit 1; }
-          test -n "$GHCR_USERNAME" || { echo 'Set GHCR_USERNAME in the selected GitHub Environment.'; exit 1; }
           test -n "$DEPLOY_SSH_PRIVATE_KEY" || { echo 'Set DEPLOY_SSH_PRIVATE_KEY in the selected GitHub Environment.'; exit 1; }
 
       - name: Copy Compose, Caddy, and Nginx location template to selected instance
@@ -146,6 +142,8 @@ jobs:
           GHCR_USERNAME: ${{ vars.GHCR_USERNAME }}
           GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
         run: |
+          # Public packages need no login; set GHCR_READ_TOKEN only for private ones.
+          if [ -z "$GHCR_READ_TOKEN" ]; then echo 'No GHCR_READ_TOKEN; pulling anonymously.'; exit 0; fi
           printf '%s' "$GHCR_READ_TOKEN" | ssh "$DEPLOY_USER@$DEPLOY_HOST" \
             "docker login ghcr.io --username '$GHCR_USERNAME' --password-stdin"
 
