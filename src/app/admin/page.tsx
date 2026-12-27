@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { getTransparencyOverview, listCampaigns } from '@/lib/data-queries.ts';
+import { listCampaigns } from '@/lib/data-queries.ts';
 import { AdminConsoleClient } from '@/components/client/AdminConsoleClient.tsx';
 import { UtilityControls } from '@/components/client/UtilityControls.tsx';
 
@@ -15,10 +15,8 @@ export const metadata: Metadata = {
 };
 
 export default async function AdminPage() {
-  const [campaigns, overview] = await Promise.all([
-    listCampaigns(),
-    getTransparencyOverview(),
-  ]);
+  // Only public data here: this page renders before sign-in.
+  const campaigns = await listCampaigns();
 
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 pt-8 sm:pt-12 space-y-8">
@@ -34,7 +32,7 @@ export default async function AdminPage() {
         <UtilityControls />
       </div>
 
-      <AdminConsoleClient initialCampaigns={campaigns} initialOverview={overview} />
+      <AdminConsoleClient initialCampaigns={campaigns} />
     </div>
   );
 }

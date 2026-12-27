@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/index.ts';
-import { campaigns, campaignUpdates, fundAllocations } from '../db/schema.ts';
+import { campaigns, campaignUpdates, donations, fundAllocations } from '../db/schema.ts';
 import { requireAuthenticatedUser } from '../lib/auth-server.ts';
 import { listCampaigns } from '../lib/data-queries.ts';
 import type {
@@ -124,7 +124,6 @@ export async function createCampaignAction(
 
     const c = inserted[0];
     revalidatePath('/');
-    revalidatePath('/ledger');
     revalidatePath('/admin');
     revalidatePath(`/campaigns/${c.slug}`);
 
@@ -186,7 +185,6 @@ export async function updateCampaignStatusAction(
     }
     const c = updated[0];
     revalidatePath('/');
-    revalidatePath('/ledger');
     revalidatePath('/admin');
     revalidatePath(`/campaigns/${c.slug}`);
 
@@ -226,6 +224,13 @@ export async function deleteCampaignAction(
 ): Promise<ActionResult<{ deletedId: number }>> {
   try {
     await requireAuthenticatedUser(idToken, ['admin']);
+    // Deleting cascades, so a campaign with any financial or public history can only be paused.
+    for (const table of [donations, fundAllocations, campaignUpdates]) {
+      const used = await db.select({ id: table.id }).from(table).where(eq(table.campaignId, campaignId)).limit(1);
+      if (used.length > 0) {
+        return { ok: false, error: 'This campaign has records attached. Pause it instead of deleting it.' };
+      }
+    }
     const deleted = await db
       .delete(campaigns)
       .where(eq(campaigns.id, campaignId))
@@ -236,7 +241,6 @@ export async function deleteCampaignAction(
     }
 
     revalidatePath('/');
-    revalidatePath('/ledger');
     revalidatePath('/admin');
     return { ok: true, data: { deletedId: deleted[0].id } };
   } catch (error) {
@@ -281,7 +285,6 @@ export async function addCampaignUpdateAction(
     const u = inserted[0];
     revalidatePath('/');
     revalidatePath('/admin');
-    revalidatePath('/ledger');
     return {
       ok: true,
       data: {
@@ -354,7 +357,6 @@ export async function addFundAllocationAction(
 
     const a = inserted[0];
     revalidatePath('/');
-    revalidatePath('/ledger');
     revalidatePath('/admin');
     revalidatePath(`/campaigns/${campaignRow[0].slug}`);
 

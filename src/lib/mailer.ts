@@ -24,7 +24,6 @@ export interface EmailReceiptPayload {
   frequency: string;
   taxYear: number;
   createdAt: Date;
-  manageToken?: string;
 }
 
 export interface EmailReceiptResult {
@@ -42,7 +41,7 @@ export async function sendTaxReceiptEmail(
   const smtpUser = process.env['SMTP_USER']?.trim();
   const smtpPass = process.env['SMTP_PASS']?.trim();
   const smtpPort = Number(process.env['SMTP_PORT'] || 587);
-  const smtpFrom = process.env['SMTP_FROM']?.trim() || 'receipts@matharenorth.org';
+  const smtpFrom = process.env['SMTP_FROM']?.trim() || smtpUser;
 
   if (!smtpHost || !smtpUser || !smtpPass) {
     return {
@@ -70,11 +69,6 @@ export async function sendTaxReceiptEmail(
           <tr><td style="padding: 10px 0; color: #52514C; border-top: 1px solid #F1EFEA;">Reference</td><td style="padding: 10px 0; text-align: right; font-family: monospace; border-top: 1px solid #F1EFEA;">${escapeHtml(payload.gatewayReference)}</td></tr>
           <tr><td style="padding: 10px 0; color: #52514C; border-top: 1px solid #F1EFEA;">Cadence</td><td style="padding: 10px 0; text-align: right; border-top: 1px solid #F1EFEA;">${escapeHtml(payload.frequency)}</td></tr>
         </table>
-        ${
-          payload.manageToken
-            ? `<p style="margin: 20px 0 0; font-size: 13px; color: #52514C;">Recurring Management Token: <strong style="font-family: monospace;">${escapeHtml(payload.manageToken)}</strong>. Use this token on the Recurring Giving page to pause, resume, or cancel anytime.</p>`
-            : ''
-        }
         <p style="margin: 24px 0 0; font-size: 12px; color: #6C6A63; line-height: 1.5;">
           This acknowledgment records a voluntary contribution to the Mathare North Ward MCA mobilization effort. No goods or services were provided in exchange. Please note that political campaign contributions are generally not tax-deductible as charitable donations. Classification: ${escapeHtml(taxJurisdiction)} (${payload.taxYear}).
         </p>
@@ -87,6 +81,8 @@ export async function sendTaxReceiptEmail(
       host: smtpHost,
       port: smtpPort,
       secure: smtpPort === 465,
+      connectionTimeout: 10_000,
+      socketTimeout: 15_000,
       auth: {
         user: smtpUser,
         pass: smtpPass,

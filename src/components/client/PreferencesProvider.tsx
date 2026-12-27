@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { isCurrencyCode, type CurrencyCode } from '@/lib/currency.ts';
-import type { CampaignDTO } from '@/lib/types.ts';
+import type { CampaignDTO, PaymentGateway } from '@/lib/types.ts';
 import { DonationDrawer } from './DonationDrawer.tsx';
 
 interface PreferencesContextValue {
@@ -18,6 +18,7 @@ interface PreferencesContextValue {
   theme: 'light' | 'dark';
   toggleTheme: () => void;
   openDonate: (campaignId?: number) => void;
+  canDonate: boolean;
 }
 
 const PreferencesContext = createContext<PreferencesContextValue | null>(null);
@@ -25,9 +26,11 @@ const PreferencesContext = createContext<PreferencesContextValue | null>(null);
 export function PreferencesProvider({
   children,
   campaigns,
+  methods,
 }: {
   children: ReactNode;
   campaigns: CampaignDTO[];
+  methods: PaymentGateway[];
 }) {
   const [currency, setCurrencyState] = useState<CurrencyCode>('USD');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
@@ -79,6 +82,9 @@ export function PreferencesProvider({
     });
   }, []);
 
+  const open = campaigns.filter((c) => c.status !== 'paused');
+  const canDonate = methods.length > 0 && open.length > 0;
+
   const openDonate = useCallback(
     (campaignId?: number) => {
       setSelectedCampaignId(campaignId ?? campaigns.find((c) => c.status === 'active')?.id ?? campaigns[0]?.id);
@@ -89,13 +95,14 @@ export function PreferencesProvider({
 
   return (
     <PreferencesContext.Provider
-      value={{ currency, setCurrency, theme, toggleTheme, openDonate }}
+      value={{ currency, setCurrency, theme, toggleTheme, openDonate, canDonate }}
     >
       {children}
       <DonationDrawer
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
-        campaigns={campaigns}
+        campaigns={open}
+        methods={methods}
         initialCampaignId={selectedCampaignId}
       />
     </PreferencesContext.Provider>

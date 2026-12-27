@@ -58,7 +58,8 @@ const VISION_PILLARS = [
 export default async function HomePage() {
   const campaigns = await listCampaigns();
 
-  const leadCampaign = campaigns.find((c) => c.featured) ?? campaigns[0];
+  const open = campaigns.filter((c) => c.status !== 'paused');
+  const leadCampaign = open.find((c) => c.featured) ?? open[0];
 
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 pt-8 sm:pt-12">

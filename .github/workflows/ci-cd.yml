@@ -88,6 +88,15 @@ jobs:
       - name: Typecheck
         run: bun run lint
 
+      - name: Payment and privacy tests
+        run: bun run test
+        env:
+          SQL_HOST: 127.0.0.1
+          SQL_PORT: 5432
+          SQL_DB_NAME: mathare_north_ci
+          SQL_USER: ci_user
+          SQL_PASSWORD: ci-only-password
+
       - name: Production build
         run: bun run build
         env:

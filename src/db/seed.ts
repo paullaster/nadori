@@ -110,18 +110,10 @@ const SEED_CAMPAIGNS = [
   },
 ];
 
-let seedPromise: Promise<void> | null = null;
-
-export async function ensureSeeded(): Promise<void> {
-  if (seedPromise) return seedPromise;
-  seedPromise = runSeed().catch((err) => {
-    seedPromise = null;
-    throw err;
-  });
-  return seedPromise;
-}
-
 async function runSeed(): Promise<void> {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Refusing to load sample data into a production installation.');
+  }
   const existingCount = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(campaigns);

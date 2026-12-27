@@ -93,12 +93,12 @@ export async function authenticateAdmin(
     }
 
     const account = rows[0];
-    if (!account.isActive) {
-      throw new Error('This account has been deactivated by the system administrator.');
-    }
-
     if (!verifyPassword(passwordInput, account.passwordHash)) {
       throw new Error('Invalid email or password.');
+    }
+
+    if (!account.isActive) {
+      throw new Error('This account has been deactivated by the system administrator.');
     }
 
     const sessionToken = await createAdminSession(account.id);

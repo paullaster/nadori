@@ -56,7 +56,7 @@ FROM runtime-base AS migrator
 COPY --from=dependencies --chown=nextjs:nextjs /app/node_modules ./node_modules
 COPY --chown=nextjs:nextjs package.json tsconfig.json ./
 COPY --chown=nextjs:nextjs drizzle ./drizzle
-COPY --chown=nextjs:nextjs scripts/migrate.ts scripts/bootstrap-system-admin.ts ./scripts/
+COPY --chown=nextjs:nextjs scripts/migrate.ts scripts/bootstrap-system-admin.ts scripts/reconcile-payments.ts ./scripts/
 COPY --chown=nextjs:nextjs src ./src
 USER nextjs
 CMD ["./node_modules/.bin/tsx", "scripts/migrate.ts"]

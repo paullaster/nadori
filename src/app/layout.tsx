@@ -5,7 +5,8 @@ import { listCampaigns } from '@/lib/data-queries.ts';
 import { PreferencesProvider } from '@/components/client/PreferencesProvider.tsx';
 import { SiteHeader } from '@/components/SiteHeader.tsx';
 import { SiteFooter } from '@/components/SiteFooter.tsx';
-import type { CampaignDTO } from '@/lib/types.ts';
+import { enabledGateways } from '@/lib/gateways.ts';
+import { gatewayLabel, type CampaignDTO } from '@/lib/types.ts';
 import './globals.css';
 
 const fraunces = Fraunces({
@@ -32,7 +33,7 @@ const ibmMono = IBM_Plex_Mono({
 export const metadata: Metadata = {
   title: 'Nelly Noels for Mathare North ward MCA',
   description:
-    'Support Nelly Noels for Mathare North ward MCA. Contribute via PayPal, Google Pay, or Safaricom M-Pesa.',
+    'Support Nelly Noels for Mathare North ward MCA.',
   openGraph: {
     title: 'Nelly Noels for Mathare North ward MCA',
     description:
@@ -51,6 +52,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     console.error('RootLayout failed to preload campaigns:', error);
   }
 
+  const methods = enabledGateways();
+
   return (
     <html
       lang="en"
@@ -58,10 +61,10 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       suppressHydrationWarning
     >
       <body className="min-h-dvh bg-[var(--surface-canvas)] text-[var(--text-primary)] font-sans antialiased">
-        <PreferencesProvider campaigns={campaigns}>
+        <PreferencesProvider campaigns={campaigns} methods={methods}>
           <SiteHeader />
           <main>{children}</main>
-          <SiteFooter />
+          <SiteFooter methods={methods.map(gatewayLabel)} />
         </PreferencesProvider>
       </body>
     </html>

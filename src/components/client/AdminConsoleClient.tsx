@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Download, Loader2, LogOut, Shield, Trash2, UserPlus } from 'lucide-react';
+import { Loader2, LogOut, Shield, Trash2, UserPlus } from 'lucide-react';
 import {
   adminSignInAction,
   adminSignOutAction,
@@ -18,24 +18,18 @@ import {
   deleteCampaignAction,
   updateCampaignStatusAction,
 } from '@/actions/campaigns.ts';
-import {
-  adminToggleRecurringStatusAction,
-  exportDonationsCsvAction,
-  listAllRecurringAdminAction,
-} from '@/actions/donations.ts';
+import { refreshTransparencyAction } from '@/actions/analytics.ts';
+import { AdminLedger } from './AdminLedger.tsx';
 import { formatMoneyFromCents } from '@/lib/currency.ts';
 import {
-  gatewayLabel,
   type CampaignDTO,
   type CampaignStatus,
-  type RecurringPlanDTO,
-  type RecurringStatus,
   type TeamMemberDTO,
   type TransparencyOverviewDTO,
   type UserRole,
 } from '@/lib/types.ts';
 
-type AdminTab = 'campaigns' | 'updates' | 'allocations' | 'recurring' | 'accounts';
+type AdminTab = 'campaigns' | 'updates' | 'allocations' | 'ledger' | 'accounts';
 
 interface SessionState {
   token: string;
@@ -49,10 +43,8 @@ interface SessionState {
 
 export function AdminConsoleClient({
   initialCampaigns,
-  initialOverview,
 }: {
   initialCampaigns: CampaignDTO[];
-  initialOverview: TransparencyOverviewDTO;
 }) {
   const router = useRouter();
   // Session token is held strictly in React memory (never persisted in localStorage or sessionStorage)
@@ -66,8 +58,8 @@ export function AdminConsoleClient({
 
   const [tab, setTab] = useState<AdminTab>('campaigns');
   const [campaigns, setCampaigns] = useState<CampaignDTO[]>(initialCampaigns);
-  const [recurringPlans, setRecurringPlans] = useState<RecurringPlanDTO[]>([]);
   const [accounts, setAccounts] = useState<TeamMemberDTO[]>([]);
+  const [ledger, setLedger] = useState<TransparencyOverviewDTO | null>(null);
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -117,9 +109,14 @@ export function AdminConsoleClient({
   const [allocAmount, setAllocAmount] = useState('');
   const [allocDate, setAllocDate] = useState(new Date().toISOString().slice(0, 10));
 
+  async function loadLedger(token: string) {
+    const res = await refreshTransparencyAction(token);
+    if (res.ok && res.data) setLedger(res.data);
+    else setBanner({ type: 'err', text: res.error || 'Could not load the ledger.' });
+  }
+
   async function loadProtectedData(token: string, role: UserRole) {
-    const recRes = await listAllRecurringAdminAction(token);
-    if (recRes.ok && recRes.data) setRecurringPlans(recRes.data);
+    if (role === 'system' || role === 'admin') await loadLedger(token);
     if (role === 'system') {
       const teamRes = await listTeamMembersAction(token);
       if (teamRes.ok && teamRes.data) setAccounts(teamRes.data);
@@ -153,8 +150,8 @@ export function AdminConsoleClient({
       await adminSignOutAction(session.token);
     }
     setSession(null);
-    setRecurringPlans([]);
     setAccounts([]);
+    setLedger(null);
     setBanner(null);
   }
 
@@ -319,45 +316,11 @@ export function AdminConsoleClient({
       setAllocRef('');
       setAllocDesc('');
       setAllocAmount('');
-      setBanner({ type: 'ok', text: 'Fund allocation recorded on public ledger.' });
+      setBanner({ type: 'ok', text: 'Fund allocation recorded in the ledger.' });
       router.refresh();
     } finally {
       setBusy(false);
     }
-  }
-
-  async function handleToggleRecurring(planId: number, nextStatus: RecurringStatus) {
-    if (!session) return;
-    setBanner(null);
-    const res = await adminToggleRecurringStatusAction(session.token, planId, nextStatus);
-    if (!res.ok || !res.data) {
-      setBanner({ type: 'err', text: res.error || 'Could not update recurring plan.' });
-      return;
-    }
-    setRecurringPlans((prev) =>
-      prev.map((p) => (p.id === planId ? { ...p, status: res.data!.status } : p)),
-    );
-    setBanner({ type: 'ok', text: `Recurring pledge marked ${nextStatus}.` });
-  }
-
-  async function handleExportFullReport() {
-    if (!session) return;
-    setBanner(null);
-    const res = await exportDonationsCsvAction(session.token);
-    if (!res.ok || !res.data) {
-      setBanner({ type: 'err', text: res.error || 'Export failed.' });
-      return;
-    }
-    const blob = new Blob([res.data.csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = res.data.filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    setBanner({ type: 'ok', text: 'Downloaded full financial CSV report.' });
   }
 
   // Strictly credential-only sign-in (NO social login, NO self-registration, NO web system setup)
@@ -423,6 +386,7 @@ export function AdminConsoleClient({
 
   const isSystem = session.user.role === 'system';
   const canDeleteCampaign = session.user.role === 'system' || session.user.role === 'admin';
+  const canViewLedger = canDeleteCampaign;
 
   return (
     <div className="space-y-6">
@@ -432,24 +396,9 @@ export function AdminConsoleClient({
           <p className="text-xs text-[var(--text-muted)]">
             {session.user.displayName} ({session.user.email}) · Role: {session.user.role}
           </p>
-          <p className="mt-1 font-mono text-sm font-semibold text-[var(--text-primary)] tabular-nums">
-            Total raised: {formatMoneyFromCents(initialOverview.totalRaisedUsdCents, 'USD')}
-            <span aria-hidden="true" className="mx-2 text-[var(--text-muted)]">·</span>
-            Disbursed: {formatMoneyFromCents(initialOverview.totalDisbursedUsdCents, 'USD')}
-            <span aria-hidden="true" className="mx-2 text-[var(--text-muted)]">·</span>
-            MRR: {formatMoneyFromCents(initialOverview.recurringMonthlyUsdCents, 'USD')}
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleExportFullReport}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-card)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] cursor-pointer"
-          >
-            <Download className="h-3.5 w-3.5" />
-            <span>Full donor CSV</span>
-          </button>
           <button
             type="button"
             onClick={handleSignOut}
@@ -469,7 +418,7 @@ export function AdminConsoleClient({
             { id: 'campaigns', label: 'Campaigns' },
             { id: 'updates', label: 'Field updates' },
             { id: 'allocations', label: 'Fund allocations' },
-            { id: 'recurring', label: 'Recurring pledges' },
+            ...(canViewLedger ? [{ id: 'ledger', label: 'Ledger' }] : []),
           ] as { id: AdminTab; label: string }[]
         ).map((item) => (
           <button
@@ -478,6 +427,7 @@ export function AdminConsoleClient({
             onClick={() => {
               setTab(item.id);
               setBanner(null);
+              if (item.id === 'ledger') void loadLedger(session.token);
             }}
             className={`rounded-md px-3.5 py-2 text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               tab === item.id
@@ -500,6 +450,10 @@ export function AdminConsoleClient({
         >
           {banner.text}
         </div>
+      )}
+
+      {tab === 'ledger' && canViewLedger && ledger && (
+        <AdminLedger overview={ledger} token={session.token} />
       )}
 
       {/* System-only Tab: Manual Admin & Manager Provisioning */}
@@ -551,7 +505,7 @@ export function AdminConsoleClient({
               className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-3 py-2 text-sm text-[var(--text-primary)]"
             >
               <option value="admin">Admin (campaigns, ledger &amp; deletes)</option>
-              <option value="manager">Manager (campaigns, updates &amp; ledger)</option>
+              <option value="manager">Manager (campaigns, updates &amp; spending)</option>
             </select>
             <button
               type="submit"
@@ -863,7 +817,7 @@ export function AdminConsoleClient({
           className="max-w-2xl rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)] p-6 space-y-4"
         >
           <h3 className="font-display text-lg font-medium text-[var(--text-primary)]">
-            Log an audited vendor disbursement
+            Log a vendor disbursement
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <select
@@ -942,59 +896,6 @@ export function AdminConsoleClient({
             Record disbursement
           </button>
         </form>
-      )}
-
-      {/* Tab: Recurring Pledges */}
-      {tab === 'recurring' && (
-        <div className="overflow-x-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)]">
-          <table className="w-full min-w-[640px] border-collapse text-left text-sm">
-            <thead>
-              <tr className="border-b border-[var(--border-hairline)] bg-[var(--surface-subtle)]/60 text-xs text-[var(--text-muted)]">
-                <th className="px-4 py-3 font-medium">Donor</th>
-                <th className="px-4 py-3 font-medium">Campaign</th>
-                <th className="px-4 py-3 font-medium">Gateway</th>
-                <th className="px-4 py-3 font-medium">Amount</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-                <th className="px-4 py-3 text-right font-medium">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-hairline)]">
-              {recurringPlans.map((p) => (
-                <tr key={p.id}>
-                  <td className="px-4 py-3">
-                    <p className="font-medium text-[var(--text-primary)]">{p.donorName}</p>
-                    <p className="text-xs text-[var(--text-muted)]">{p.donorEmail}</p>
-                  </td>
-                  <td className="px-4 py-3 text-[var(--text-secondary)] max-w-[180px] truncate">
-                    {p.campaignTitle}
-                  </td>
-                  <td className="px-4 py-3 text-xs text-[var(--text-secondary)]">
-                    {gatewayLabel(p.gateway)} · {p.frequency}
-                  </td>
-                  <td className="px-4 py-3 font-mono text-xs text-[var(--text-primary)] tabular-nums">
-                    {formatMoneyFromCents(p.amountOriginalCents, p.currency)}
-                  </td>
-                  <td className="px-4 py-3 text-xs text-[var(--text-primary)] capitalize">
-                    {p.status}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <select
-                      value={p.status}
-                      onChange={(e) =>
-                        handleToggleRecurring(p.id, e.target.value as RecurringStatus)
-                      }
-                      className="rounded-md border border-[var(--border-hairline)] bg-[var(--surface-canvas)] px-2 py-1 text-xs text-[var(--text-primary)]"
-                    >
-                      <option value="active">Active</option>
-                      <option value="paused">Paused</option>
-                      <option value="cancelled">Cancelled</option>
-                    </select>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
       )}
     </div>
   );

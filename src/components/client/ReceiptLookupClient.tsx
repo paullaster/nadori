@@ -30,10 +30,10 @@ export function ReceiptLookupClient() {
   return (
     <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)] p-5">
       <h3 className="font-display text-lg font-medium text-[var(--text-primary)]">
-        Verify or download an official contribution receipt
+        Verify or download a contribution receipt
       </h3>
       <p className="mt-1 text-sm text-[var(--text-secondary)]">
-        Enter your receipt number (for example, <code className="font-mono text-xs">MNW-2026-1001</code>)
+        Enter your receipt number (it starts with <code className="font-mono text-xs">MNW-</code>)
         to open the printable receipt record.
       </p>
       <form onSubmit={handleSubmit} className="mt-4 flex flex-col sm:flex-row gap-2">
@@ -43,7 +43,7 @@ export function ReceiptLookupClient() {
             type="text"
             value={receiptNumber}
             onChange={(e) => setReceiptNumber(e.target.value)}
-            placeholder="MNW-2026-1001"
+            placeholder="MNW-..."
             className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-canvas)] py-2.5 pl-9 pr-3 font-mono text-sm text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
           />
         </div>

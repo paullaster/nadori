@@ -3,6 +3,7 @@
 import { desc, eq } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { campaigns, fundAllocations } from '../db/schema.ts';
+import { requireAuthenticatedUser } from '../lib/auth-server.ts';
 import { getTransparencyOverview } from '../lib/data-queries.ts';
 import {
   csvCell,
@@ -10,24 +11,27 @@ import {
   type TransparencyOverviewDTO,
 } from '../lib/types.ts';
 
-export async function refreshTransparencyAction(): Promise<
+// The ledger is restricted to administrators ('system' always passes the role check).
+export async function refreshTransparencyAction(token: string): Promise<
   ActionResult<TransparencyOverviewDTO>
 > {
   try {
+    await requireAuthenticatedUser(token, ['admin']);
     const overview = await getTransparencyOverview();
     return { ok: true, data: overview };
   } catch (error) {
     return {
       ok: false,
-      error: error instanceof Error ? error.message : 'Unable to refresh analytics.',
+      error: 'Unable to refresh analytics.',
     };
   }
 }
 
-export async function exportAllocationsCsvAction(): Promise<
+export async function exportAllocationsCsvAction(token: string): Promise<
   ActionResult<{ filename: string; csv: string }>
 > {
   try {
+    await requireAuthenticatedUser(token, ['admin']);
     const rows = await db
       .select({
         disbursedAt: fundAllocations.disbursedAt,
@@ -79,7 +83,7 @@ export async function exportAllocationsCsvAction(): Promise<
   } catch (error) {
     return {
       ok: false,
-      error: error instanceof Error ? error.message : 'Unable to export allocations report.',
+      error: 'Unable to export allocations report.',
     };
   }
 }

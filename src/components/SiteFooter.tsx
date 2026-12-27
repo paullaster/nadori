@@ -1,6 +1,6 @@
 import Link from 'next/link';
 
-export function SiteFooter() {
+export function SiteFooter({ methods }: { methods: string[] }) {
   return (
     <footer className="no-print border-t border-[var(--border-hairline)] bg-[var(--surface-canvas)] mt-20">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 py-12">
@@ -16,19 +16,15 @@ export function SiteFooter() {
               <Link href="/#vision" className="hover:text-[var(--text-primary)]">
                 Mission &amp; Vision
               </Link>
-              <Link href="/recurring" className="hover:text-[var(--text-primary)]">
-                Manage Recurring Giving
-              </Link>
             </div>
           </div>
           <div className="text-sm space-y-2">
-            <p className="font-semibold text-[var(--text-primary)]">Accepted Payment Rails</p>
-            <p className="text-[var(--text-secondary)] leading-relaxed">
-              PayPal · Google Pay · Safaricom M-Pesa
-            </p>
-            <p className="text-xs text-[var(--text-muted)] pt-1">
-              Multi-currency support: USD · EUR · GBP · KES
-            </p>
+            {methods.length > 0 && (
+              <>
+                <p className="font-semibold text-[var(--text-primary)]">Accepted payment methods</p>
+                <p className="text-[var(--text-secondary)] leading-relaxed">{methods.join(' · ')}</p>
+              </>
+            )}
           </div>
         </div>
         <div className="pt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-[var(--text-muted)]">

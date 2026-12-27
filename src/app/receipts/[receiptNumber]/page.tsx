@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft, ShieldCheck } from 'lucide-react';
 import { getReceiptByNumber } from '@/lib/data-queries.ts';
+import { reconcileByReceipt } from '@/lib/payments.ts';
 import { formatMoneyFromCents } from '@/lib/currency.ts';
 import { gatewayLabel } from '@/lib/types.ts';
 import { PrintReceiptButton } from '@/components/client/PrintReceiptButton.tsx';
@@ -14,8 +15,29 @@ export default async function ReceiptPage({
   params: Promise<{ receiptNumber: string }>;
 }) {
   const { receiptNumber } = await params;
-  const receipt = await getReceiptByNumber(receiptNumber);
-  if (!receipt) notFound();
+  let receipt = await getReceiptByNumber(receiptNumber);
+  if (!receipt) {
+    const status = await reconcileByReceipt(receiptNumber);
+    if (!status) notFound();
+    receipt = status === 'completed' ? await getReceiptByNumber(receiptNumber) : null;
+    if (!receipt) {
+      return (
+        <div className="mx-auto max-w-xl px-4 pt-16 text-center">
+          <h1 className="font-display text-2xl font-medium text-[var(--text-primary)]">
+            {status === 'failed' ? 'Payment not completed' : 'Payment not yet confirmed'}
+          </h1>
+          <p className="mt-3 text-sm text-[var(--text-secondary)]">
+            {status === 'failed'
+              ? 'This payment was cancelled or declined, so no receipt was issued.'
+              : 'We have not received confirmation from the payment provider. Refresh this page in a few minutes before trying to pay again.'}
+          </p>
+          <Link href="/" className="mt-6 inline-block text-sm font-medium text-[var(--accent-text)] underline">
+            Return home
+          </Link>
+        </div>
+      );
+    }
+  }
 
   const dateFormatted = new Date(receipt.createdAt).toLocaleDateString('en-US', {
     year: 'numeric',
@@ -27,11 +49,11 @@ export default async function ReceiptPage({
     <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8 pt-8 sm:pt-12">
       <div className="no-print mb-6 flex items-center justify-between gap-4">
         <Link
-          href="/ledger"
+          href="/"
           className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
         >
           <ArrowLeft className="h-4 w-4" />
-          <span>Back to transparency ledger</span>
+          <span>Back to home</span>
         </Link>
         <PrintReceiptButton />
       </div>
@@ -43,7 +65,7 @@ export default async function ReceiptPage({
               Nelly Noels for Mathare North ward MCA
             </p>
             <p className="mt-1 text-xs text-[var(--text-muted)]">
-              Official Campaign Contribution Receipt
+              Campaign Contribution Receipt
             </p>
           </div>
           <div className="sm:text-right">
@@ -66,14 +88,6 @@ export default async function ReceiptPage({
               {receipt.donorName}
             </dd>
           </div>
-          {receipt.donorEmail && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 py-3.5 gap-1">
-              <dt className="text-[var(--text-muted)]">Receipt Email</dt>
-              <dd className="sm:col-span-2 text-[var(--text-primary)] sm:text-right">
-                {receipt.donorEmail}
-              </dd>
-            </div>
-          )}
           <div className="grid grid-cols-1 sm:grid-cols-3 py-3.5 gap-1">
             <dt className="text-[var(--text-muted)]">Designated Campaign</dt>
             <dd className="sm:col-span-2 text-[var(--text-primary)] sm:text-right">
@@ -121,11 +135,7 @@ export default async function ReceiptPage({
           Official acknowledgment: This receipt records a voluntary contribution to the Mathare
           North Ward MCA campaign mobilization effort. No goods or services were provided in
           exchange. Political campaign contributions are generally not tax-deductible as charitable
-          donations. Please retain this document for your {receipt.taxYear} records. Receipt email
-          status:{' '}
-          {receipt.deliveryStatus === 'sent'
-            ? 'dispatched via SMTP.'
-            : 'archived permanently for online verification and download.'}
+          donations. Please retain this document for your {receipt.taxYear} records.
         </p>
       </article>
     </div>

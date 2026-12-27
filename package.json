@@ -9,6 +9,8 @@
     "build": "next build",
     "clean": "rm -rf .next dist",
     "lint": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "payments:reconcile": "tsx scripts/reconcile-payments.ts",
     "db:generate": "drizzle-kit generate --config=src/db/drizzle.config.ts",
     "db:push": "drizzle-kit push --config=src/db/drizzle.config.ts",
     "db:migrate": "tsx scripts/migrate.ts",

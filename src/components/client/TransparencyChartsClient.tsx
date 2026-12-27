@@ -40,8 +40,10 @@ function triggerCsvDownload(filename: string, csv: string) {
 
 export function TransparencyChartsClient({
   initialOverview,
+  token,
 }: {
   initialOverview: TransparencyOverviewDTO;
+  token: string;
 }) {
   const { currency } = usePreferences();
   const [overview, setOverview] = useState(initialOverview);
@@ -53,10 +55,10 @@ export function TransparencyChartsClient({
     setRefreshing(true);
     setMessage(null);
     try {
-      const res = await refreshTransparencyAction();
+      const res = await refreshTransparencyAction(token);
       if (res.ok && res.data) {
         setOverview(res.data);
-        setMessage('Figures updated from the live PostgreSQL ledger.');
+        setMessage('Figures updated.');
       } else {
         setMessage(res.error || 'Could not refresh ledger.');
       }
@@ -69,7 +71,7 @@ export function TransparencyChartsClient({
     setExporting('donations');
     setMessage(null);
     try {
-      const res = await exportDonationsCsvAction(null);
+      const res = await exportDonationsCsvAction(token);
       if (res.ok && res.data) {
         triggerCsvDownload(res.data.filename, res.data.csv);
       } else {
@@ -84,7 +86,7 @@ export function TransparencyChartsClient({
     setExporting('allocations');
     setMessage(null);
     try {
-      const res = await exportAllocationsCsvAction();
+      const res = await exportAllocationsCsvAction(token);
       if (res.ok && res.data) {
         triggerCsvDownload(res.data.filename, res.data.csv);
       } else {
@@ -103,7 +105,7 @@ export function TransparencyChartsClient({
             Real-time financial analytics
           </h2>
           <p className="text-sm text-[var(--text-secondary)]">
-            Direct donation inflows, payment gateway breakdown, and audited spending categories.
+            Direct donation inflows, payment gateway breakdown, and recorded spending categories.
           </p>
         </div>
 

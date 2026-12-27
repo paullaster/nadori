@@ -11,6 +11,8 @@ import {
   revokeAdminSession,
   revokeAllSessionsForAccount,
 } from '../lib/auth-server.ts';
+import { allow } from '../lib/rate-limit.ts';
+import { limitByIp } from '../lib/request.ts';
 import type { ActionResult, TeamMemberDTO, UserRole } from '../lib/types.ts';
 
 const signInSchema = z.object({
@@ -44,6 +46,11 @@ export async function adminSignInAction(
     const parsed = signInSchema.safeParse(input);
     if (!parsed.success) {
       return { ok: false, error: parsed.error.issues[0]?.message || 'Enter valid credentials.' };
+    }
+
+    await limitByIp('login', 10, 15 * 60_000);
+    if (!allow(`login-account:${parsed.data.email.toLowerCase()}`, 20, 15 * 60_000)) {
+      return { ok: false, error: 'Too many attempts. Please wait a few minutes and try again.' };
     }
 
     const result = await authenticateAdmin(parsed.data.email, parsed.data.password);

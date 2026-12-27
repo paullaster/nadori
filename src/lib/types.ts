@@ -2,9 +2,7 @@ import type { CurrencyCode } from './currency.ts';
 
 export type PaymentGateway = 'paypal' | 'google_pay' | 'mpesa';
 export type DonationFrequency = 'one_time' | 'monthly' | 'quarterly' | 'annually';
-export type RecurringFrequency = 'monthly' | 'quarterly' | 'annually';
 export type CampaignStatus = 'active' | 'funded' | 'paused';
-export type RecurringStatus = 'active' | 'paused' | 'cancelled';
 export type UserRole = 'system' | 'admin' | 'manager' | 'viewer';
 
 export interface CampaignDTO {
@@ -52,8 +50,6 @@ export interface DonationReceiptDTO {
   campaignSlug: string;
   campaignLocation: string;
   donorName: string;
-  donorEmail: string;
-  donorPhone: string | null;
   isAnonymous: boolean;
   amountOriginalCents: number;
   currency: CurrencyCode;
@@ -68,7 +64,6 @@ export interface DonationReceiptDTO {
   deliveryStatus: string;
   taxJurisdiction: string;
   createdAt: string;
-  manageToken?: string;
 }
 
 export interface CampaignUpdateDTO {
@@ -92,24 +87,6 @@ export interface FundAllocationDTO {
   vendor: string;
   referenceCode: string;
   disbursedAt: string;
-}
-
-export interface RecurringPlanDTO {
-  id: number;
-  campaignId: number;
-  campaignTitle: string;
-  campaignSlug: string;
-  donorName: string;
-  donorEmail: string;
-  amountOriginalCents: number;
-  currency: CurrencyCode;
-  amountUsdCents: number;
-  gateway: PaymentGateway;
-  frequency: RecurringFrequency;
-  status: RecurringStatus;
-  nextChargeDate: string;
-  totalContributedUsdCents: number;
-  cyclesCompleted: number;
 }
 
 export interface GatewayBreakdownItem {
@@ -144,8 +121,6 @@ export interface TransparencyOverviewDTO {
   totalDonors: number;
   activeCampaignsCount: number;
   fundedCampaignsCount: number;
-  recurringMonthlyUsdCents: number;
-  activeRecurringCount: number;
   programEfficiencyPct: number;
   gatewayBreakdown: GatewayBreakdownItem[];
   currencyBreakdown: CurrencyBreakdownItem[];
@@ -153,12 +128,6 @@ export interface TransparencyOverviewDTO {
   monthlyVelocity: MonthlyVelocityItem[];
   recentDonations: DonationPublicDTO[];
   allocations: FundAllocationDTO[];
-  gatewayModes: {
-    paypal: 'live' | 'sandbox';
-    google_pay: 'live' | 'sandbox';
-    mpesa: 'live' | 'sandbox';
-    smtp: 'configured' | 'receipt_archive';
-  };
 }
 
 export interface TeamMemberDTO {

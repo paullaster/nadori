@@ -21,7 +21,7 @@ export function RecentDonorsList({
     return (
       <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)] p-8 text-center">
         <p className="text-sm text-[var(--text-secondary)]">
-          Be the first to contribute and appear on the public ledger.
+          No confirmed contributions yet.
         </p>
       </div>
     );

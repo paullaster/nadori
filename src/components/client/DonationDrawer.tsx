@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Check, Copy, Loader2, ShieldCheck, X } from 'lucide-react';
-import { processDonationAction } from '@/actions/donations.ts';
+import { Loader2, ShieldCheck, X } from 'lucide-react';
+import { checkDonationAction, startDonationAction } from '@/actions/donations.ts';
 import {
   CURRENCIES,
   CURRENCY_LIST,
@@ -15,40 +15,43 @@ import {
 import {
   gatewayLabel,
   type CampaignDTO,
-  type DonationFrequency,
   type DonationReceiptDTO,
   type PaymentGateway,
 } from '@/lib/types.ts';
 
-const FREQUENCIES: { value: DonationFrequency; label: string }[] = [
-  { value: 'one_time', label: 'One-time' },
-  { value: 'monthly', label: 'Monthly' },
-  { value: 'quarterly', label: 'Quarterly' },
-  { value: 'annually', label: 'Annual' },
-];
+type Gateway = 'paypal' | 'mpesa';
 
-const GATEWAYS: { value: PaymentGateway; label: string; hint: string }[] = [
-  { value: 'paypal', label: 'PayPal', hint: 'Card or PayPal balance' },
-  { value: 'google_pay', label: 'Google Pay', hint: 'Express wallet checkout' },
-  { value: 'mpesa', label: 'M-Pesa', hint: 'Safaricom STK Push' },
-];
+const GATEWAYS: Record<Gateway, { label: string; hint: string; currencies: CurrencyCode[] }> = {
+  mpesa: { label: 'M-Pesa', hint: 'Prompt sent to your phone', currencies: ['KES'] },
+  paypal: { label: 'PayPal', hint: 'Card or PayPal balance', currencies: ['USD', 'EUR', 'GBP'] },
+};
+
+const POLL_INTERVAL_MS = 6000;
+const POLL_ATTEMPTS = 18;
 
 export function DonationDrawer({
   open,
   onClose,
   campaigns,
   initialCampaignId,
+  methods,
 }: {
   open: boolean;
   onClose: () => void;
   campaigns: CampaignDTO[];
   initialCampaignId?: number;
+  methods: PaymentGateway[];
 }) {
   const router = useRouter();
-  const [currency, setCurrency] = useState<CurrencyCode>('USD');
-  const [amountMajor, setAmountMajor] = useState<string>('50');
-  const [frequency, setFrequency] = useState<DonationFrequency>('one_time');
-  const [gateway, setGateway] = useState<PaymentGateway>('paypal');
+  const available = CURRENCY_LIST.filter((code) =>
+    methods.some((m) => GATEWAYS[m as Gateway]?.currencies.includes(code)),
+  );
+  const [chosenCurrency, setCurrency] = useState<CurrencyCode | null>(null);
+  const currency = chosenCurrency ?? (available.includes('KES') ? 'KES' : available[0] ?? 'USD');
+  const [chosenAmount, setAmountMajor] = useState<string | null>(null);
+  const amountMajor = chosenAmount ?? String(CURRENCIES[currency].presets[1]);
+  const gateway: Gateway =
+    (methods as Gateway[]).find((m) => GATEWAYS[m].currencies.includes(currency)) ?? 'mpesa';
   const [donorName, setDonorName] = useState('');
   const [donorEmail, setDonorEmail] = useState('');
   const [donorPhone, setDonorPhone] = useState('');
@@ -56,13 +59,17 @@ export function DonationDrawer({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<DonationReceiptDTO | null>(null);
-  const [copiedToken, setCopiedToken] = useState(false);
+  const [waitingFor, setWaitingFor] = useState<string | null>(null);
+  const attempt = useRef(0);
 
   useEffect(() => {
     if (open) {
       setError(null);
       setReceipt(null);
-      setCopiedToken(false);
+      setWaitingFor(null);
+      setSubmitting(false);
+    } else {
+      attempt.current += 1; // stops polling once the dialog closes
     }
   }, [open]);
 
@@ -89,9 +96,33 @@ export function DonationDrawer({
 
   function handleCurrencyChange(next: CurrencyCode) {
     setCurrency(next);
-    const defaultPreset = CURRENCIES[next].presets[1] ?? CURRENCIES[next].presets[0];
-    setAmountMajor(String(defaultPreset));
-    if (next === 'KES') setGateway('mpesa');
+    setAmountMajor(null);
+  }
+
+  async function waitForPayment(receiptNumber: string) {
+    const current = ++attempt.current;
+    setWaitingFor(receiptNumber);
+    for (let i = 0; i < POLL_ATTEMPTS; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+      if (attempt.current !== current) return;
+      const res = await checkDonationAction(receiptNumber).catch(() => null);
+      if (attempt.current !== current) return;
+      if (res?.data?.status === 'completed' && res.data.receipt) {
+        setReceipt(res.data.receipt);
+        setWaitingFor(null);
+        router.refresh();
+        return;
+      }
+      if (res?.data?.status === 'failed') {
+        setWaitingFor(null);
+        setError('The payment was cancelled or declined. You have not been charged.');
+        return;
+      }
+    }
+    setWaitingFor(null);
+    setError(
+      `We have not received confirmation yet. If M-Pesa sent you a confirmation SMS, do not pay again: check receipt ${receiptNumber} later.`,
+    );
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -101,7 +132,7 @@ export function DonationDrawer({
     setSubmitting(true);
 
     try {
-      const result = await processDonationAction({
+      const result = await startDonationAction({
         campaignId: activeCampaign.id,
         donorName: donorName.trim() || undefined,
         donorEmail: donorEmail.trim() || undefined,
@@ -109,30 +140,22 @@ export function DonationDrawer({
         amountMajor: parsedAmount,
         currency,
         gateway,
-        frequency,
-        googlePayToken:
-          gateway === 'google_pay' ? `gpay_web_${Date.now()}_${parsedAmount}` : undefined,
       });
 
       if (!result.ok || !result.data) {
-        setError(result.error || 'Payment could not be completed.');
+        setError(result.error || 'Payment could not be started.');
         return;
       }
-
-      setReceipt(result.data);
-      router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong. Please retry.');
+      if (result.data.redirectUrl) {
+        window.location.assign(result.data.redirectUrl);
+        return;
+      }
+      await waitForPayment(result.data.receiptNumber);
+    } catch {
+      setError('Something went wrong. Please retry.');
     } finally {
       setSubmitting(false);
     }
-  }
-
-  function handleCopyToken(token: string) {
-    navigator.clipboard?.writeText(token).then(() => {
-      setCopiedToken(true);
-      setTimeout(() => setCopiedToken(false), 2000);
-    });
   }
 
   return (
@@ -158,7 +181,7 @@ export function DonationDrawer({
               {receipt ? 'Contribution confirmed' : 'Complete your contribution'}
             </h2>
             <p className="text-xs text-[var(--text-muted)]">
-              No account required · Fast, secure checkout
+              No account required
             </p>
           </div>
           <button
@@ -187,7 +210,7 @@ export function DonationDrawer({
                   <strong className="font-mono text-[var(--text-primary)]">
                     {formatMoneyFromCents(receipt.amountOriginalCents, receipt.currency)}
                   </strong>{' '}
-                  has been processed via {gatewayLabel(receipt.gateway)}.
+                  has been received via {gatewayLabel(receipt.gateway)}.
                 </p>
               </div>
 
@@ -208,42 +231,13 @@ export function DonationDrawer({
                     {formatMoneyFromCents(receipt.amountUsdCents, 'USD')}
                   </dd>
                 </div>
-                {receipt.donorEmail && (
+                {receipt.deliveryStatus === 'sent' && donorEmail && (
                   <div className="flex items-center justify-between px-4 py-3">
                     <dt className="text-[var(--text-muted)]">Email Receipt</dt>
-                    <dd className="text-[var(--text-primary)] text-right">
-                      {receipt.deliveryStatus === 'sent'
-                        ? `Sent to ${receipt.donorEmail}`
-                        : `Archived for ${receipt.donorEmail}`}
-                    </dd>
+                    <dd className="text-[var(--text-primary)] text-right">Sent to {donorEmail}</dd>
                   </div>
                 )}
               </dl>
-
-              {receipt.manageToken && (
-                <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-4">
-                  <p className="text-xs font-semibold text-[var(--text-primary)]">
-                    Your Recurring Pledge Management Token
-                  </p>
-                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                    Save this token to pause, resume, or cancel your {receipt.frequency} pledge
-                    anytime on the Recurring page without creating an account.
-                  </p>
-                  <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-card)] px-3 py-2">
-                    <code className="font-mono text-sm font-semibold text-[var(--text-primary)]">
-                      {receipt.manageToken}
-                    </code>
-                    <button
-                      type="button"
-                      onClick={() => handleCopyToken(receipt.manageToken!)}
-                      className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[var(--accent-text)] hover:bg-[var(--surface-subtle)] cursor-pointer"
-                    >
-                      {copiedToken ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                      <span>{copiedToken ? 'Copied' : 'Copy'}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
 
               <div className="flex flex-col sm:flex-row gap-3 pt-1">
                 <Link
@@ -251,7 +245,7 @@ export function DonationDrawer({
                   onClick={onClose}
                   className="flex-1 inline-flex items-center justify-center rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] px-4 py-2.5 text-sm font-medium text-white transition-colors"
                 >
-                  View &amp; print official receipt
+                  View &amp; print receipt
                 </Link>
                 <button
                   type="button"
@@ -273,50 +267,31 @@ export function DonationDrawer({
                 </div>
               )}
 
-              {/* Frequency & Currency */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <span className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
-                    Giving cadence
-                  </span>
-                  <div className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-1">
-                    {FREQUENCIES.map((f) => (
-                      <button
-                        key={f.value}
-                        type="button"
-                        onClick={() => setFrequency(f.value)}
-                        className={`rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                          frequency === f.value
-                            ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-xs'
-                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                        }`}
-                      >
-                        {f.label}
-                      </button>
-                    ))}
-                  </div>
+              {waitingFor && (
+                <div role="status" className="rounded-lg border border-[var(--border-hairline)] bg-[var(--accent-soft)] px-4 py-3 text-sm text-[var(--accent-text)]">
+                  Check your phone and enter your M-Pesa PIN. Waiting for confirmation of {waitingFor}.
                 </div>
+              )}
 
-                <div>
-                  <span className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
-                    Currency
-                  </span>
-                  <div className="grid grid-cols-4 gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-1">
-                    {CURRENCY_LIST.map((code) => (
-                      <button
-                        key={code}
-                        type="button"
-                        onClick={() => handleCurrencyChange(code)}
-                        className={`rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                          currency === code
-                            ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-xs'
-                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                        }`}
-                      >
-                        {code}
-                      </button>
-                    ))}
-                  </div>
+              <div>
+                <span className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+                  Currency
+                </span>
+                <div className="grid grid-cols-4 gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-1">
+                  {available.map((code) => (
+                    <button
+                      key={code}
+                      type="button"
+                      onClick={() => handleCurrencyChange(code)}
+                      className={`rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                        currency === code
+                          ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-xs'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {code}
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -352,7 +327,7 @@ export function DonationDrawer({
                   <input
                     type="number"
                     min={CURRENCIES[currency].minAmount}
-                    step="any"
+                    step={gateway === 'mpesa' ? 1 : 0.01}
                     required
                     value={amountMajor}
                     onChange={(e) => setAmountMajor(e.target.value)}
@@ -367,36 +342,9 @@ export function DonationDrawer({
                 )}
               </div>
 
-              {/* Payment gateway */}
-              <div>
-                <span className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
-                  Payment method
-                </span>
-                <div className="grid grid-cols-3 gap-2">
-                  {GATEWAYS.map((gw) => {
-                    const active = gateway === gw.value;
-                    return (
-                      <button
-                        key={gw.value}
-                        type="button"
-                        onClick={() => setGateway(gw.value)}
-                        className={`flex flex-col items-start rounded-lg border px-3 py-2.5 text-left transition-colors cursor-pointer ${
-                          active
-                            ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)]'
-                            : 'border-[var(--border-hairline)] bg-[var(--surface-card)] hover:bg-[var(--surface-subtle)]'
-                        }`}
-                      >
-                        <span className="text-xs font-semibold text-[var(--text-primary)]">
-                          {gw.label}
-                        </span>
-                        <span className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-tight">
-                          {gw.hint}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Paying with <strong>{GATEWAYS[gateway].label}</strong>. {GATEWAYS[gateway].hint}.
+              </p>
 
               {gateway === 'mpesa' && (
                 <div>
@@ -412,7 +360,7 @@ export function DonationDrawer({
                     required
                     value={donorPhone}
                     onChange={(e) => setDonorPhone(e.target.value)}
-                    placeholder="e.g. 254712345678"
+                    placeholder="e.g. 0712345678"
                     className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-card)] px-3 py-2.5 font-mono text-sm text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
                   />
                 </div>
@@ -425,7 +373,7 @@ export function DonationDrawer({
                     htmlFor="donor-name"
                     className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
                   >
-                    Full name (optional)
+                    Full name (leave blank to stay anonymous)
                   </label>
                   <input
                     id="donor-name"
@@ -462,13 +410,12 @@ export function DonationDrawer({
                 {submitting ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    <span>Processing via {gatewayLabel(gateway)}...</span>
+                    <span>{waitingFor ? 'Waiting for confirmation...' : `Contacting ${gatewayLabel(gateway)}...`}</span>
                   </>
                 ) : (
                   <span>
                     Give {CURRENCIES[currency].symbol}
-                    {parsedAmount > 0 ? parsedAmount.toLocaleString() : '0'}{' '}
-                    {frequency !== 'one_time' ? `${frequency} ` : ''}with {gatewayLabel(gateway)}
+                    {parsedAmount > 0 ? parsedAmount.toLocaleString() : '0'} with {gatewayLabel(gateway)}
                   </span>
                 )}
               </button>

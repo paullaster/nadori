@@ -1,16 +1,13 @@
-import { desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { ensureSeeded } from '../db/seed.ts';
 import {
   campaigns,
   donations,
   campaignUpdates,
   fundAllocations,
   emailReceipts,
-  recurringSubscriptions,
 } from '../db/schema.ts';
 import type { CurrencyCode } from './currency.ts';
-import { getGatewayModes } from './gateways.ts';
 import {
   gatewayLabel,
   type CampaignDTO,
@@ -48,7 +45,6 @@ function toCampaignDTO(row: typeof campaigns.$inferSelect): CampaignDTO {
 
 export async function listCampaigns(): Promise<CampaignDTO[]> {
   try {
-    await ensureSeeded();
     const rows = await db
       .select()
       .from(campaigns)
@@ -63,11 +59,8 @@ export async function listCampaigns(): Promise<CampaignDTO[]> {
 export async function getCampaignBySlug(slug: string): Promise<{
   campaign: CampaignDTO;
   updates: CampaignUpdateDTO[];
-  allocations: FundAllocationDTO[];
-  recentDonations: DonationPublicDTO[];
 } | null> {
   try {
-    await ensureSeeded();
     const found = await db
       .select()
       .from(campaigns)
@@ -76,64 +69,24 @@ export async function getCampaignBySlug(slug: string): Promise<{
     if (found.length === 0) return null;
     const c = found[0];
 
-    const [updatesRows, allocRows, donRows] = await Promise.all([
-      db
-        .select()
-        .from(campaignUpdates)
-        .where(eq(campaignUpdates.campaignId, c.id))
-        .orderBy(desc(campaignUpdates.milestoneDate), desc(campaignUpdates.createdAt)),
-      db
-        .select()
-        .from(fundAllocations)
-        .where(eq(fundAllocations.campaignId, c.id))
-        .orderBy(desc(fundAllocations.disbursedAt), desc(fundAllocations.createdAt)),
-      db
-        .select()
-        .from(donations)
-        .where(eq(donations.campaignId, c.id))
-        .orderBy(desc(donations.createdAt))
-        .limit(12),
-    ]);
+    const updatesRows = await db
+      .select()
+      .from(campaignUpdates)
+      .where(eq(campaignUpdates.campaignId, c.id))
+      .orderBy(desc(campaignUpdates.milestoneDate), desc(campaignUpdates.createdAt));
 
     return {
       campaign: toCampaignDTO(c),
+      // Spending amounts and author addresses are ledger/staff data.
       updates: updatesRows.map((u) => ({
         id: u.id,
         campaignId: u.campaignId,
         title: u.title,
         body: u.body,
-        amountDisbursedUsdCents: u.amountDisbursedUsdCents,
+        amountDisbursedUsdCents: 0,
         milestoneDate: u.milestoneDate,
-        authorEmail: u.authorEmail,
+        authorEmail: '',
         createdAt: u.createdAt.toISOString(),
-      })),
-      allocations: allocRows.map((a) => ({
-        id: a.id,
-        campaignId: a.campaignId,
-        campaignTitle: c.title,
-        category: a.category,
-        description: a.description,
-        amountUsdCents: a.amountUsdCents,
-        vendor: a.vendor,
-        referenceCode: a.referenceCode,
-        disbursedAt: a.disbursedAt,
-      })),
-      recentDonations: donRows.map((d) => ({
-        id: d.id,
-        campaignId: d.campaignId,
-        campaignTitle: c.title,
-        campaignSlug: c.slug,
-        donorName: d.isAnonymous ? 'Anonymous Donor' : d.donorName,
-        isAnonymous: d.isAnonymous,
-        note: d.note,
-        amountOriginalCents: d.amountOriginalCents,
-        currency: d.currency as CurrencyCode,
-        amountUsdCents: d.amountUsdCents,
-        gateway: d.gateway as PaymentGateway,
-        gatewayMode: d.gatewayMode as 'live' | 'sandbox',
-        frequency: d.frequency as DonationFrequency,
-        receiptNumber: d.receiptNumber,
-        createdAt: d.createdAt.toISOString(),
       })),
     };
   } catch (error) {
@@ -144,9 +97,7 @@ export async function getCampaignBySlug(slug: string): Promise<{
 
 export async function getTransparencyOverview(): Promise<TransparencyOverviewDTO> {
   try {
-    await ensureSeeded();
-
-    const [campaignRows, donationRows, allocationRows, recurringRows] = await Promise.all([
+    const [campaignRows, donationRows, allocationRows] = await Promise.all([
       db.select().from(campaigns),
       db
         .select({
@@ -168,6 +119,7 @@ export async function getTransparencyOverview(): Promise<TransparencyOverviewDTO
         })
         .from(donations)
         .innerJoin(campaigns, eq(donations.campaignId, campaigns.id))
+        .where(eq(donations.status, 'completed'))
         .orderBy(desc(donations.createdAt)),
       db
         .select({
@@ -184,7 +136,6 @@ export async function getTransparencyOverview(): Promise<TransparencyOverviewDTO
         .from(fundAllocations)
         .innerJoin(campaigns, eq(fundAllocations.campaignId, campaigns.id))
         .orderBy(desc(fundAllocations.disbursedAt)),
-      db.select().from(recurringSubscriptions),
     ]);
 
     const totalRaisedUsdCents = campaignRows.reduce((s, c) => s + c.raisedUsdCents, 0);
@@ -193,13 +144,6 @@ export async function getTransparencyOverview(): Promise<TransparencyOverviewDTO
     const totalDisbursedUsdCents = allocationRows.reduce((s, a) => s + a.amountUsdCents, 0);
     const activeCampaignsCount = campaignRows.filter((c) => c.status === 'active').length;
     const fundedCampaignsCount = campaignRows.filter((c) => c.status === 'funded').length;
-
-    const activeRecurring = recurringRows.filter((r) => r.status === 'active');
-    const recurringMonthlyUsdCents = activeRecurring.reduce((sum, r) => {
-      if (r.frequency === 'monthly') return sum + r.amountUsdCents;
-      if (r.frequency === 'quarterly') return sum + Math.round(r.amountUsdCents / 3);
-      return sum + Math.round(r.amountUsdCents / 12);
-    }, 0);
 
     // Gateway breakdown
     const gwMap = new Map<PaymentGateway, { total: number; count: number }>([
@@ -215,7 +159,7 @@ export async function getTransparencyOverview(): Promise<TransparencyOverviewDTO
       gwMap.set(gw, entry);
     }
 
-    const gatewayBreakdown = Array.from(gwMap.entries()).map(([gateway, stats]) => ({
+    const gatewayBreakdown = Array.from(gwMap.entries()).filter(([, s]) => s.count > 0).map(([gateway, stats]) => ({
       gateway,
       label: gatewayLabel(gateway),
       totalUsdCents: stats.total,
@@ -259,7 +203,7 @@ export async function getTransparencyOverview(): Promise<TransparencyOverviewDTO
     const programEfficiencyPct =
       totalDisbursedUsdCents > 0
         ? Math.round((directProgramTotal / totalDisbursedUsdCents) * 1000) / 10
-        : 98.4;
+        : 0;
 
     // Monthly velocity from real donations rows
     const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -289,8 +233,6 @@ export async function getTransparencyOverview(): Promise<TransparencyOverviewDTO
       totalDonors,
       activeCampaignsCount,
       fundedCampaignsCount,
-      recurringMonthlyUsdCents,
-      activeRecurringCount: activeRecurring.length,
       programEfficiencyPct,
       gatewayBreakdown,
       currencyBreakdown,
@@ -314,7 +256,6 @@ export async function getTransparencyOverview(): Promise<TransparencyOverviewDTO
         createdAt: d.createdAt.toISOString(),
       })),
       allocations: allocationRows,
-      gatewayModes: getGatewayModes(),
     };
   } catch (error) {
     console.error('Failed to build transparency overview:', error);
@@ -324,7 +265,6 @@ export async function getTransparencyOverview(): Promise<TransparencyOverviewDTO
 
 export async function getReceiptByNumber(receiptNumber: string): Promise<DonationReceiptDTO | null> {
   try {
-    await ensureSeeded();
     const cleaned = receiptNumber.trim().toUpperCase();
     const rows = await db
       .select({
@@ -334,8 +274,6 @@ export async function getReceiptByNumber(receiptNumber: string): Promise<Donatio
         campaignSlug: campaigns.slug,
         campaignLocation: campaigns.location,
         donorName: donations.donorName,
-        donorEmail: donations.donorEmail,
-        donorPhone: donations.donorPhone,
         isAnonymous: donations.isAnonymous,
         amountOriginalCents: donations.amountOriginalCents,
         currency: donations.currency,
@@ -354,7 +292,7 @@ export async function getReceiptByNumber(receiptNumber: string): Promise<Donatio
       .from(donations)
       .innerJoin(campaigns, eq(donations.campaignId, campaigns.id))
       .leftJoin(emailReceipts, eq(emailReceipts.donationId, donations.id))
-      .where(sql`UPPER(${donations.receiptNumber}) = ${cleaned}`)
+      .where(and(sql`UPPER(${donations.receiptNumber}) = ${cleaned}`, eq(donations.status, 'completed')))
       .limit(1);
 
     if (rows.length === 0) return null;
@@ -365,9 +303,7 @@ export async function getReceiptByNumber(receiptNumber: string): Promise<Donatio
       campaignTitle: r.campaignTitle,
       campaignSlug: r.campaignSlug,
       campaignLocation: r.campaignLocation,
-      donorName: r.donorName,
-      donorEmail: r.donorEmail,
-      donorPhone: r.donorPhone,
+      donorName: r.isAnonymous ? 'Anonymous Donor' : r.donorName,
       isAnonymous: r.isAnonymous,
       amountOriginalCents: r.amountOriginalCents,
       currency: r.currency as CurrencyCode,

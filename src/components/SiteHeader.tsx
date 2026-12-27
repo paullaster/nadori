@@ -24,12 +24,6 @@ export function SiteHeader() {
           >
             Priorities
           </Link>
-          <Link
-            href="/recurring"
-            className="whitespace-nowrap shrink-0 hover:text-[var(--text-primary)] hover:underline underline-offset-4 transition-colors"
-          >
-            Recurring
-          </Link>
         </nav>
 
         {/* Zone 3: Primary action */}
@@ -45,9 +39,6 @@ export function SiteHeader() {
       >
         <Link href="/#vision" className="whitespace-nowrap hover:text-[var(--text-primary)]">
           Priorities
-        </Link>
-        <Link href="/recurring" className="whitespace-nowrap hover:text-[var(--text-primary)]">
-          Recurring
         </Link>
       </nav>
     </header>

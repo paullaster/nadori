@@ -49,13 +49,25 @@ Create both files inside `$DEPLOY_PATH` with mode `600`:
   - `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD` (matching `secrets/postgres_password`)
   - `SQL_ADMIN_USER`, `SQL_ADMIN_PASSWORD` (same as `SQL_USER` / `SQL_PASSWORD` on single-role Compose installs)
   - `SYSTEM_ADMIN_EMAIL`, `SYSTEM_ADMIN_PASSWORD` (min 12 chars), `SYSTEM_ADMIN_NAME` — automatically synchronized via `scripts/bootstrap-system-admin.ts` during deploy
-  - Payment gateway & SMTP credentials as needed
+  - `APP_URL=https://<PUBLIC_DOMAIN>`
+  - Payment gateway & SMTP credentials as needed (see `.env.example`). Without them the site is live but shows no donate buttons.
 
 ## Host Nginx & Rollback
 
 - On first deploy, the workflow writes `$DEPLOY_PATH/deploy/nginx/<instance>.conf`. Include that file inside your domain's HTTPS `server {}` block, run `nginx -t`, and reload Nginx.
 - On every deploy, `.env.deploy` is backed up to `.env.deploy.previous`. Migrations run **before** the app container is replaced; if the new `app` container fails its health check (`http://127.0.0.1:3000/`), the workflow automatically rolls back to the previous images.
 - Keep all future SQL migrations in `drizzle/` **backward-compatible** (never edit an applied migration — the runner verifies SHA-256 checksums and rejects drift).
+
+## Payments
+
+A contribution is `pending` until M-Pesa (STK query) or PayPal (order capture) confirms it; only confirmed ones count or get receipts.
+Schedule reconciliation for callbacks or browser returns that never arrived:
+
+```cron
+*/5 * * * * cd <deploy-path> && docker compose --env-file .env.deploy -f compose.production.yaml --profile ops run --rm migrate ./node_modules/.bin/tsx scripts/reconcile-payments.ts
+```
+
+Recurring giving and Google Pay are not offered: neither has a way to collect money yet. Never run `db:seed` against a real installation.
 
 ## Backups
 

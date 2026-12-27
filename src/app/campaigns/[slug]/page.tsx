@@ -2,8 +2,6 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { getCampaignBySlug } from '@/lib/data-queries.ts';
-import { AllocationLedgerTable } from '@/components/AllocationLedgerTable.tsx';
-import { RecentDonorsList } from '@/components/RecentDonorsList.tsx';
 import { CampaignImage } from '@/components/client/CampaignImage.tsx';
 import { DonateButton } from '@/components/client/DonateButton.tsx';
 import { MoneyText } from '@/components/client/MoneyText.tsx';
@@ -20,7 +18,7 @@ export default async function CampaignDetailPage({
   const data = await getCampaignBySlug(slug);
   if (!data) notFound();
 
-  const { campaign, updates, allocations, recentDonations } = data;
+  const { campaign, updates } = data;
   const pct = Math.min(
     100,
     Math.round((campaign.raisedUsdCents / Math.max(1, campaign.goalUsdCents)) * 100),
@@ -28,17 +26,16 @@ export default async function CampaignDetailPage({
   const fundedUnits = Math.floor(
     campaign.raisedUsdCents / Math.max(1, campaign.impactUnitCostUsdCents),
   );
-  const totalDisbursed = allocations.reduce((s, a) => s + a.amountUsdCents, 0);
 
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 pt-8 sm:pt-12">
       <div className="flex flex-wrap items-center justify-between gap-3 pb-6 border-b border-[var(--border-hairline)]">
         <Link
-          href="/#campaigns"
+          href="/"
           className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
         >
           <ArrowLeft className="h-4 w-4" />
-          <span>All ward priorities</span>
+          <span>Back to home</span>
         </Link>
         <UtilityControls />
       </div>
@@ -96,12 +93,6 @@ export default async function CampaignDetailPage({
                   {fundedUnits.toLocaleString()} {campaign.impactUnitLabel}
                 </dd>
               </div>
-              <div>
-                <dt className="text-[var(--text-muted)]">Total disbursed</dt>
-                <dd className="mt-0.5 font-mono font-medium text-[var(--text-primary)] tabular-nums">
-                  <MoneyText usdCents={totalDisbursed} />
-                </dd>
-              </div>
             </dl>
 
             <DonateButton
@@ -135,7 +126,7 @@ export default async function CampaignDetailPage({
           </h2>
           {updates.length === 0 ? (
             <p className="text-sm text-[var(--text-muted)]">
-              Field updates will appear here as disbursements are deployed.
+              Field updates will appear here.
             </p>
           ) : (
             <div className="space-y-4">
@@ -146,12 +137,6 @@ export default async function CampaignDetailPage({
                 >
                   <p className="font-mono text-xs text-[var(--text-muted)] tabular-nums">
                     {u.milestoneDate}
-                    {u.amountDisbursedUsdCents > 0 && (
-                      <>
-                        <span aria-hidden="true" className="mx-1.5">·</span>
-                        <MoneyText usdCents={u.amountDisbursedUsdCents} /> deployed
-                      </>
-                    )}
                   </p>
                   <h3 className="mt-1 text-sm font-semibold text-[var(--text-primary)]">
                     {u.title}
@@ -163,22 +148,6 @@ export default async function CampaignDetailPage({
               ))}
             </div>
           )}
-        </div>
-      </section>
-
-      {/* Campaign-specific Ledger & Donors */}
-      <section className="py-10 space-y-10 border-t border-[var(--border-hairline)]">
-        <div>
-          <h2 className="mb-4 font-display text-2xl font-medium text-[var(--text-primary)]">
-            Itemized vendor disbursements
-          </h2>
-          <AllocationLedgerTable allocations={allocations} compact />
-        </div>
-        <div>
-          <h2 className="mb-4 font-display text-2xl font-medium text-[var(--text-primary)]">
-            Recent campaign supporters
-          </h2>
-          <RecentDonorsList donations={recentDonations} showCampaign={false} />
         </div>
       </section>
     </div>

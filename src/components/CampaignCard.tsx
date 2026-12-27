@@ -91,7 +91,7 @@ export function CampaignCard({ campaign }: { campaign: CampaignDTO }) {
               href={`/campaigns/${campaign.slug}`}
               className="text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline underline-offset-4 whitespace-nowrap"
             >
-              View ledger
+              View details
             </Link>
             <DonateButton
               campaignId={campaign.id}

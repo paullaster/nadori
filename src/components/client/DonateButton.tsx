@@ -13,7 +13,8 @@ export function DonateButton({
   variant?: 'primary' | 'secondary' | 'ghost';
   className?: string;
 }) {
-  const { openDonate } = usePreferences();
+  const { openDonate, canDonate } = usePreferences();
+  if (!canDonate) return null;
 
   const styles =
     variant === 'primary'
