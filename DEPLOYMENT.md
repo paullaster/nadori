@@ -1,0 +1,62 @@
+# Deployment & CI/CD Guide
+
+This repository uses a two-stage release workflow modeled on `paullaster/qsell`: **build and verify once on `release`, deploy manually to a selected GitHub Environment**.
+
+## Branch & Release Flow
+
+1. Open a pull request into `release`. **Release build pipeline** (`.github/workflows/ci-cd.yml`) runs against a fresh PostgreSQL 18 container:
+   - Installs exact dependencies with `bun install --frozen-lockfile`.
+   - Applies migrations via `bun run db:migrate` **twice** to confirm idempotency.
+   - Runs TypeScript typechecking (`bun run lint`).
+   - Runs a production build (`bun run build`).
+2. Merging to `release` re-runs validation and pushes two immutable GHCR images tagged with the commit SHA (it does **not** auto-deploy):
+   - `ghcr.io/<owner>/<repo>:sha-<commit-sha>` (Next.js standalone `runner`)
+   - `ghcr.io/<owner>/<repo>:migrator-<commit-sha>` (one-shot `migrator` + system-admin bootstrap)
+3. Deploy from GitHub Actions → **Deploy release to instance** (`.github/workflows/deploy-instance.yml`) on branch `release`. Choose the target Environment (e.g. `production`) and optionally a 40-character `release_sha` (defaults to the newest successful `release` build).
+
+## GitHub Environment Configuration
+
+Create one GitHub Environment per installation (e.g. `production`) and add reviewer protection if desired.
+
+### Environment Variables
+
+| Variable | Purpose |
+| --- | --- |
+| `DEPLOY_HOST` | Server hostname or IP (bare host, no port) |
+| `DEPLOY_SSH_PORT` | Optional SSH port (blank uses `22`) |
+| `DEPLOY_USER` | Dedicated SSH deploy user with Docker access |
+| `DEPLOY_PATH` | Absolute install directory (e.g. `/opt/mathare-north`) |
+| `COMPOSE_PROJECT_NAME` | Unique lowercase Compose project name (e.g. `mathare-north`) |
+| `PUBLIC_DOMAIN` | Public domain name served by host Nginx |
+| `EDGE_HTTP_PORT` | Unused loopback TCP port forwarded by Nginx to Caddy (e.g. `8080`) |
+| `GHCR_USERNAME` | GitHub username authorized to pull GHCR images |
+
+### Environment Secrets
+
+| Secret | Purpose |
+| --- | --- |
+| `DEPLOY_SSH_PRIVATE_KEY` | Dedicated passphrase-less Ed25519 deploy key |
+| `DEPLOY_KNOWN_HOSTS` | Pinned host key line (`ssh-keyscan -p <port> <host>`) |
+| `GHCR_READ_TOKEN` | Fine-grained token with `read:packages` access |
+
+## Server Files (Never Stored in GitHub Actions)
+
+Create both files inside `$DEPLOY_PATH` with mode `600`:
+
+- `$DEPLOY_PATH/secrets/postgres_password` — raw PostgreSQL password (single line).
+- `$DEPLOY_PATH/.env.runtime` — runtime config copied from `.env.example`, including:
+  - `SQL_HOST=db` (enforced by deploy workflow so each instance uses its private Compose Postgres service)
+  - `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD` (matching `secrets/postgres_password`)
+  - `SQL_ADMIN_USER`, `SQL_ADMIN_PASSWORD` (same as `SQL_USER` / `SQL_PASSWORD` on single-role Compose installs)
+  - `SYSTEM_ADMIN_EMAIL`, `SYSTEM_ADMIN_PASSWORD` (min 12 chars), `SYSTEM_ADMIN_NAME` — automatically synchronized via `scripts/bootstrap-system-admin.ts` during deploy
+  - Payment gateway & SMTP credentials as needed
+
+## Host Nginx & Rollback
+
+- On first deploy, the workflow writes `$DEPLOY_PATH/deploy/nginx/<instance>.conf`. Include that file inside your domain's HTTPS `server {}` block, run `nginx -t`, and reload Nginx.
+- On every deploy, `.env.deploy` is backed up to `.env.deploy.previous`. Migrations run **before** the app container is replaced; if the new `app` container fails its health check (`http://127.0.0.1:3000/`), the workflow automatically rolls back to the previous images.
+- Keep all future SQL migrations in `drizzle/` **backward-compatible** (never edit an applied migration — the runner verifies SHA-256 checksums and rejects drift).
+
+## Backups
+
+Schedule `scripts/backup-instance.sh <deploy-path>` via cron/systemd (optionally set `BACKUP_REMOTE` for off-host `rsync`).

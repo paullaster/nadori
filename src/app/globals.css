@@ -1,0 +1,123 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: var(--font-fraunces), "Fraunces", Georgia, serif;
+  --font-sans: var(--font-jakarta), "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-ibm-mono), "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --surface-canvas: #F9F8F6;
+    --surface-card: #FFFFFF;
+    --surface-subtle: #F1EFEA;
+    --border-hairline: #E5E2DB;
+    --text-primary: #151514;
+    --text-secondary: #52514C;
+    --text-muted: #6C6A63;
+    --accent-primary: #14532D;
+    --accent-primary-hover: #0F3F22;
+    --accent-soft: #ECF4EE;
+    --accent-text: #14532D;
+  }
+
+  .dark {
+    color-scheme: dark;
+    --surface-canvas: #0D0F0E;
+    --surface-card: #141816;
+    --surface-subtle: #1B211E;
+    --border-hairline: #272E2A;
+    --text-primary: #F3F2EE;
+    --text-secondary: #B8B5AC;
+    --text-muted: #929088;
+    --accent-primary: #16A34A;
+    --accent-primary-hover: #15803D;
+    --accent-soft: #132A1C;
+    --accent-text: #4ADE80;
+  }
+
+  html {
+    background-color: var(--surface-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background-color: var(--surface-canvas);
+    color: var(--text-primary);
+    min-height: 100dvh;
+    overflow-x: hidden;
+  }
+
+  h1, h2, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+/* Smooth subtle motion */
+@keyframes amanaFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: amanaFadeUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-fade-up-delay {
+  animation: amanaFadeUp 0.55s cubic-bezier(0.16, 1, 0.3, 1) 80ms both;
+}
+
+@keyframes amanaSheetIn {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-sheet-in {
+  animation: amanaSheetIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  html, body {
+    background: #FFFFFF !important;
+    color: #111111 !important;
+  }
+  .print-only-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

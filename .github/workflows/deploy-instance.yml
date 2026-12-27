@@ -1,0 +1,271 @@
+name: Deploy release to instance
+
+on:
+  workflow_dispatch:
+    inputs:
+      instance:
+        description: Select the GitHub Environment for the installation to deploy
+        required: true
+        type: environment
+      release_sha:
+        description: Full 40-character SHA of a published release (leave empty for newest successful release build)
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: deploy-${{ inputs.instance }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ghcr.io/${{ github.repository }}
+
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.release_sha || 'latest release' }} to ${{ inputs.instance }}
+    if: github.ref == 'refs/heads/release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: ${{ inputs.instance }}
+
+    steps:
+      - name: Validate instance and release selection
+        id: target
+        env:
+          INSTANCE_ID: ${{ inputs.instance }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_SSH_PORT: ${{ vars.DEPLOY_SSH_PORT }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          PUBLIC_DOMAIN: ${{ vars.PUBLIC_DOMAIN }}
+          EDGE_HTTP_PORT: ${{ vars.EDGE_HTTP_PORT }}
+          PROJECT_NAME: ${{ vars.COMPOSE_PROJECT_NAME }}
+          REPO_IMAGE: ${{ env.IMAGE_NAME }}
+        run: |
+          set -eu
+          [[ "$INSTANCE_ID" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || { echo 'Invalid instance id.'; exit 1; }
+          [[ -z "$RELEASE_SHA" || "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'release_sha must be empty (latest release) or a full 40-character commit SHA.'; exit 1; }
+          [[ "$DEPLOY_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || { echo 'DEPLOY_HOST must be a bare host name or IP address. Put a custom SSH port in DEPLOY_SSH_PORT.'; exit 1; }
+          [[ -z "$DEPLOY_SSH_PORT" || "$DEPLOY_SSH_PORT" =~ ^[0-9]{1,5}$ ]] || { echo 'DEPLOY_SSH_PORT must be a number (leave empty for port 22).'; exit 1; }
+          (( ${DEPLOY_SSH_PORT:-22} >= 1 && ${DEPLOY_SSH_PORT:-22} <= 65535 )) || { echo 'DEPLOY_SSH_PORT must be between 1 and 65535.'; exit 1; }
+          [[ "$DEPLOY_USER" =~ ^[A-Za-z0-9._-]+$ ]] || { echo 'Set this environment’s DEPLOY_USER Actions variable.'; exit 1; }
+          [[ "$DEPLOY_PATH" =~ ^/[A-Za-z0-9/_-]+$ ]] || { echo 'Set DEPLOY_PATH to an absolute path containing only letters, numbers, slash, underscore, and hyphen.'; exit 1; }
+          [[ "$PUBLIC_DOMAIN" =~ ^[A-Za-z0-9.-]+$ ]] || { echo 'Set this environment’s PUBLIC_DOMAIN Actions variable.'; exit 1; }
+          [[ "$EDGE_HTTP_PORT" =~ ^[0-9]{2,5}$ ]] || { echo 'Set EDGE_HTTP_PORT to a valid unused local TCP port (for example 8080 or 8081).'; exit 1; }
+          (( EDGE_HTTP_PORT >= 1024 && EDGE_HTTP_PORT <= 65535 )) || { echo 'EDGE_HTTP_PORT must be between 1024 and 65535.'; exit 1; }
+          [[ "$PROJECT_NAME" =~ ^[a-z0-9][a-z0-9_-]{0,49}$ ]] || { echo 'Set COMPOSE_PROJECT_NAME to a unique lowercase Compose project name.'; exit 1; }
+          LOWER_IMAGE="$(printf '%s' "$REPO_IMAGE" | tr '[:upper:]' '[:lower:]')"
+          printf 'instance_id=%s\nproject_name=%s\nimage=%s\n' "$INSTANCE_ID" "$PROJECT_NAME" "$LOWER_IMAGE" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve the release to deploy
+        id: release
+        uses: actions/github-script@v7
+        env:
+          REQUESTED_SHA: ${{ inputs.release_sha }}
+        with:
+          script: |
+            const requested = process.env.REQUESTED_SHA
+            const { data } = await github.rest.actions.listWorkflowRuns({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'ci-cd.yml',
+              branch: 'release',
+              event: 'push',
+              status: 'completed',
+              per_page: 50,
+            })
+            // Only push runs publish immutable images; pull-request runs only validate.
+            const successful = data.workflow_runs.filter(run => run.conclusion === 'success')
+            const run = requested
+              ? successful.find(r => r.head_sha === requested)
+              : successful[0]
+            if (!run) {
+              core.setFailed(requested
+                ? `No successful Release build pipeline exists for ${requested}; this SHA is not eligible for deployment.`
+                : 'No successful Release build pipeline found on the release branch.')
+              return
+            }
+            core.setOutput('sha', run.head_sha)
+            core.info(`Deploying release ${run.head_sha} (${requested ? 'requested' : 'newest successful build'})`)
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.release.outputs.sha }}
+
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+
+      - name: Install pinned host key and SSH port
+        env:
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_SSH_PORT: ${{ vars.DEPLOY_SSH_PORT }}
+        run: |
+          test -n "$DEPLOY_KNOWN_HOSTS" || { echo 'Set DEPLOY_KNOWN_HOSTS in the selected GitHub Environment.'; exit 1; }
+          install -d -m 700 ~/.ssh
+          # Pin keys under the bare host name so keys scanned on port 22 or custom ports both work.
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" | awk -v h="$DEPLOY_HOST" '$1 !~ /^#/ && NF >= 3 { $1 = h; print }' > ~/.ssh/known_hosts
+          test -s ~/.ssh/known_hosts || { echo 'DEPLOY_KNOWN_HOSTS has no host key line (expected: host ssh-ed25519 AAAA...).'; exit 1; }
+          chmod 600 ~/.ssh/known_hosts
+          printf 'Host %s\n  Port %s\n  HostKeyAlias %s\n  StrictHostKeyChecking yes\n  ConnectTimeout 20\n  ServerAliveInterval 30\n' \
+            "$DEPLOY_HOST" "${DEPLOY_SSH_PORT:-22}" "$DEPLOY_HOST" > ~/.ssh/config
+          chmod 600 ~/.ssh/config
+
+      - name: Verify required environment secrets
+        env:
+          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+          GHCR_USERNAME: ${{ vars.GHCR_USERNAME }}
+          DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+        run: |
+          test -n "$GHCR_READ_TOKEN" || { echo 'Set GHCR_READ_TOKEN in the selected GitHub Environment.'; exit 1; }
+          test -n "$GHCR_USERNAME" || { echo 'Set GHCR_USERNAME in the selected GitHub Environment.'; exit 1; }
+          test -n "$DEPLOY_SSH_PRIVATE_KEY" || { echo 'Set DEPLOY_SSH_PRIVATE_KEY in the selected GitHub Environment.'; exit 1; }
+
+      - name: Copy Compose, Caddy, and Nginx location template to selected instance
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+        run: |
+          ssh "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p '$DEPLOY_PATH/deploy/nginx'"
+          scp compose.production.yaml Caddyfile "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/"
+          scp deploy/nginx/campaign-locations.conf "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/deploy/nginx/nginx-locations.template.conf"
+
+      - name: Authenticate selected server to GHCR
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          GHCR_USERNAME: ${{ vars.GHCR_USERNAME }}
+          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_READ_TOKEN" | ssh "$DEPLOY_USER@$DEPLOY_HOST" \
+            "docker login ghcr.io --username '$GHCR_USERNAME' --password-stdin"
+
+      - name: Deploy only the selected installation
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          PUBLIC_DOMAIN: ${{ vars.PUBLIC_DOMAIN }}
+          EDGE_HTTP_PORT: ${{ vars.EDGE_HTTP_PORT }}
+          INSTANCE_ID: ${{ steps.target.outputs.instance_id }}
+          COMPOSE_PROJECT_NAME: ${{ steps.target.outputs.project_name }}
+          IMAGE_NAME: ${{ steps.target.outputs.image }}
+          RELEASE_SHA: ${{ steps.release.outputs.sha }}
+        run: |
+          ssh "$DEPLOY_USER@$DEPLOY_HOST" \
+            "DEPLOY_PATH='$DEPLOY_PATH' PUBLIC_DOMAIN='$PUBLIC_DOMAIN' EDGE_HTTP_PORT='$EDGE_HTTP_PORT' \
+             INSTANCE_ID='$INSTANCE_ID' COMPOSE_PROJECT_NAME='$COMPOSE_PROJECT_NAME' RELEASE_SHA='$RELEASE_SHA' \
+             APP_IMAGE='$IMAGE_NAME:sha-$RELEASE_SHA' \
+             MIGRATOR_IMAGE='$IMAGE_NAME:migrator-$RELEASE_SHA' sh -s" <<'REMOTE'
+          set -eu
+          cd "$DEPLOY_PATH"
+          test -s .env.runtime || { echo "Missing $DEPLOY_PATH/.env.runtime; refusing deployment."; exit 1; }
+          test -s secrets/postgres_password || { echo "Missing $DEPLOY_PATH/secrets/postgres_password; refusing deployment."; exit 1; }
+
+          env_value() { sed -n "s/^$1=//p" .env.runtime | tail -n 1 | tr -d "'\""; }
+          env_has() { [ -n "$(env_value "$1")" ]; }
+
+          # Each installation owns an isolated in-stack Postgres service (host `db`).
+          runtime_db_host=$(env_value SQL_HOST)
+          if [ "$runtime_db_host" != "db" ]; then
+            echo "SQL_HOST must be set to 'db' (this instance's private Compose Postgres service). Refusing deployment."
+            exit 1
+          fi
+          if ! env_has SQL_DB_NAME || ! env_has SQL_USER || ! env_has SQL_PASSWORD; then
+            echo 'SQL_DB_NAME, SQL_USER, and SQL_PASSWORD must all be set in .env.runtime.'
+            exit 1
+          fi
+
+          postgres_db=$(env_value SQL_DB_NAME)
+          postgres_user=$(env_value SQL_ADMIN_USER)
+          [ -n "$postgres_user" ] || postgres_user=$(env_value SQL_USER)
+
+          umask 077
+          # Preserve previous deployed image tags so failed rollouts revert cleanly.
+          if [ -s .env.deploy ]; then cp -p .env.deploy .env.deploy.previous; fi
+          printf 'COMPOSE_PROJECT_NAME=%s\nPUBLIC_DOMAIN=%s\nEDGE_HTTP_PORT=%s\nPOSTGRES_DB=%s\nPOSTGRES_USER=%s\nAPP_IMAGE=%s\nMIGRATOR_IMAGE=%s\n' \
+            "$COMPOSE_PROJECT_NAME" "$PUBLIC_DOMAIN" "$EDGE_HTTP_PORT" "$postgres_db" "$postgres_user" "$APP_IMAGE" "$MIGRATOR_IMAGE" > .env.deploy
+
+          compose() { docker compose --env-file .env.deploy -f compose.production.yaml "$@"; }
+
+          # Revert app/Caddy to previously deployed images on rollout failure.
+          # Database migrations are NOT reverted automatically, so keep them backward-compatible.
+          rollback() {
+            if [ -s .env.deploy.previous ]; then
+              echo 'Rolling back to the previously deployed images.'
+              cp -p .env.deploy.previous .env.deploy
+              compose up -d --remove-orphans || echo 'Rollback failed; manual intervention required.'
+            else
+              echo 'No previous release recorded (first deploy); nothing to roll back to.'
+            fi
+          }
+
+          # Retry transient registry drops while keeping already-downloaded layers.
+          pulled=false
+          for attempt in 1 2 3 4; do
+            if compose --profile ops pull; then pulled=true; break; fi
+            echo "Image pull failed (try $attempt of 4)."
+            [ "$attempt" -lt 4 ] && sleep $((attempt * 15))
+          done
+          if [ "$pulled" != true ]; then
+            echo 'Images could not be downloaded; the running release was not touched.'
+            exit 1
+          fi
+
+          # Apply schema migrations before replacing the running web container.
+          compose --profile ops run --rm migrate || {
+            echo 'Migration failed; the running release was not touched.'
+            exit 1
+          }
+
+          # Ensure the sole deployment system admin exists when credentials are set in .env.runtime.
+          if env_has SYSTEM_ADMIN_EMAIL && env_has SYSTEM_ADMIN_PASSWORD; then
+            compose --profile ops run --rm migrate ./node_modules/.bin/tsx scripts/bootstrap-system-admin.ts || {
+              echo 'System admin bootstrap failed; the running release was not touched.'
+              exit 1
+            }
+          fi
+
+          compose up -d --remove-orphans
+
+          host_nginx_snippet="$DEPLOY_PATH/deploy/nginx/$INSTANCE_ID.conf"
+          sed "s/@@EDGE_HTTP_PORT@@/$EDGE_HTTP_PORT/g" deploy/nginx/nginx-locations.template.conf > "$host_nginx_snippet"
+          chmod 644 "$host_nginx_snippet"
+          echo "Host Nginx snippet installed at $host_nginx_snippet."
+
+          for attempt in $(seq 1 30); do
+            if compose exec -T app node -e "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"; then
+              echo "Instance $INSTANCE_ID is healthy at image $RELEASE_SHA."
+              exit 0
+            fi
+            sleep 5
+          done
+
+          compose ps
+          compose logs --tail=100 app
+          rollback
+          exit 1
+          REMOTE
+
+      - name: Verify selected HTTPS origin
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          PUBLIC_DOMAIN: ${{ vars.PUBLIC_DOMAIN }}
+          INSTANCE_ID: ${{ steps.target.outputs.instance_id }}
+        run: |
+          ssh "$DEPLOY_USER@$DEPLOY_HOST" \
+            "if curl --fail --silent --show-error --retry 20 --retry-delay 5 \
+                --resolve '$PUBLIC_DOMAIN:443:127.0.0.1' 'https://$PUBLIC_DOMAIN/' > /dev/null; then exit 0; fi
+             if grep -rqsF '$INSTANCE_ID.conf' /etc/nginx/ 2>/dev/null; then exit 1; fi
+             echo '::warning::Nginx does not include $INSTANCE_ID.conf yet. The stack is healthy; add the include, run nginx -t and reload.'
+             exit 0"

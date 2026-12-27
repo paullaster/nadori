@@ -1,0 +1,6 @@
+{
+  "name": "Amana",
+  "description": "Transparent philanthropic donation platform with real-time impact tracking, multi-currency giving via PayPal, Google Pay, and Safaricom M-Pesa, automated tax receipts, and role-based campaign management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

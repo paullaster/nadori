@@ -1,0 +1,29 @@
+{
+	# Host Nginx owns ports 80/443 and TLS. Caddy is an internal proxy only.
+	http_port 8080
+	auto_https off
+}
+
+http://{$PUBLIC_DOMAIN}:8080 {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	reverse_proxy app:3000 {
+		header_up Host {http.request.host}
+		header_up X-Forwarded-Proto {http.request.header.X-Forwarded-Proto}
+		header_up X-Forwarded-Host {http.request.header.X-Forwarded-Host}
+		health_uri /
+		health_interval 15s
+		health_timeout 5s
+		transport http {
+			dial_timeout 5s
+			response_header_timeout 60s
+		}
+	}
+}

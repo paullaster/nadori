@@ -1,0 +1,69 @@
+import type { Metadata } from 'next';
+import { Fraunces, IBM_Plex_Mono, Plus_Jakarta_Sans } from 'next/font/google';
+import type { ReactNode } from 'react';
+import { listCampaigns } from '@/lib/data-queries.ts';
+import { PreferencesProvider } from '@/components/client/PreferencesProvider.tsx';
+import { SiteHeader } from '@/components/SiteHeader.tsx';
+import { SiteFooter } from '@/components/SiteFooter.tsx';
+import type { CampaignDTO } from '@/lib/types.ts';
+import './globals.css';
+
+const fraunces = Fraunces({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-fraunces',
+  display: 'swap',
+});
+
+const jakarta = Plus_Jakarta_Sans({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-jakarta',
+  display: 'swap',
+});
+
+const ibmMono = IBM_Plex_Mono({
+  subsets: ['latin'],
+  weight: ['400', '500', '600'],
+  variable: '--font-ibm-mono',
+  display: 'swap',
+});
+
+export const metadata: Metadata = {
+  title: 'Nelly Noels for Mathare North ward MCA',
+  description:
+    'Support Nelly Noels for Mathare North ward MCA. Contribute via PayPal, Google Pay, or Safaricom M-Pesa.',
+  openGraph: {
+    title: 'Nelly Noels for Mathare North ward MCA',
+    description:
+      'Support Nelly Noels for Mathare North ward MCA — running taps, lit streets, and leadership that shows up.',
+    type: 'website',
+  },
+};
+
+export const dynamic = 'force-dynamic';
+
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  let campaigns: CampaignDTO[] = [];
+  try {
+    campaigns = await listCampaigns();
+  } catch (error) {
+    console.error('RootLayout failed to preload campaigns:', error);
+  }
+
+  return (
+    <html
+      lang="en"
+      className={`${fraunces.variable} ${jakarta.variable} ${ibmMono.variable}`}
+      suppressHydrationWarning
+    >
+      <body className="min-h-dvh bg-[var(--surface-canvas)] text-[var(--text-primary)] font-sans antialiased">
+        <PreferencesProvider campaigns={campaigns}>
+          <SiteHeader />
+          <main>{children}</main>
+          <SiteFooter />
+        </PreferencesProvider>
+      </body>
+    </html>
+  );
+}
