@@ -37,7 +37,7 @@ function isSafeImageUrl(url: string): boolean {
 }
 
 const DEFAULT_IMAGES: Record<string, string> = {
-  'Grassroots Outreach': '/images/mn_community_baraza_1797783782974.jpg',
+  'Grassroots Outreach': '/images/mn_community_greeting.jpg',
   'Water & Drainage': '/images/mn_water_drainage_1797783783060.jpg',
   Healthcare: '/images/mn_health_centre_1797783781790.jpg',
   'Jobs & Enterprise': '/images/mn_youth_market_1797783783937.jpg',

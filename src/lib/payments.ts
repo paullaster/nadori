@@ -126,7 +126,8 @@ async function complete(donation: Donation, reference: string): Promise<void> {
       .returning({ title: campaigns.title });
     return campaign.title;
   });
-  if (campaignTitle === null) return;
+  // The email address is optional; without one there is no receipt to send.
+  if (campaignTitle === null || !donation.donorEmail) return;
 
   // The money is already recorded; a mail problem must not undo or hide that.
   try {

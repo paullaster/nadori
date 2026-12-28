@@ -91,8 +91,8 @@ export default async function HomePage() {
         <div className="lg:col-span-6 min-h-[300px] lg:min-h-[420px]">
           <div className="relative h-full w-full overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-subtle)]">
             <CampaignImage
-              src={leadCampaign?.imageUrl || '/images/mn_community_baraza_1797783782974.jpg'}
-              alt="Community meeting in Mathare Ward"
+              src={leadCampaign?.imageUrl || '/images/mn_community_greeting.jpg'}
+              alt="Greeting a community member"
               className="h-full w-full object-cover"
             />
           </div>

@@ -27,7 +27,7 @@ const SEED_CAMPAIGNS = [
       'Funding neighborhood barazas, household listening tours, and volunteer civic education across all four zones of Mathare North Ward.',
     description:
       'With 29,334 residents living across roughly 0.5 square kilometers (KNBS 2019 Census), effective representation in Mathare North begins by hearing directly from every lane, plot, and courtyard. This fund supports door-to-door listening walks, bilingual English and Kiswahili policy briefs, open-air town halls, and trained local volunteers across Areas 1, 2, 3, and 4—ensuring the ward charter reflects lived resident priorities before Budget Day and public participation forums.',
-    imageUrl: '/images/mn_community_baraza_1797783782974.jpg',
+    imageUrl: '/images/mn_community_greeting.jpg',
     goalUsdCents: 3200000, // $32,000
     raisedUsdCents: 2485000, // $24,850
     donorCount: 214,

@@ -82,7 +82,7 @@ beforeEach(() => {
 const campaign = async () => (await db.select().from(campaigns).where(eq(campaigns.id, campaignId)))[0];
 const donation = async (n: string) => (await db.select().from(donations).where(eq(donations.receiptNumber, n)))[0];
 const mpesa = () =>
-  startDonation({ campaignId, gateway: 'mpesa', currency: 'KES', amountMajor: 1000, donorPhone: '0712345678' });
+  startDonation({ campaignId, gateway: 'mpesa', currency: 'KES', amountMajor: 1000, donorPhone: '0712345678', donorEmail: 'donor@example.test' });
 const paypal = () => startDonation({ campaignId, gateway: 'paypal', currency: 'USD', amountMajor: 25 });
 
 test('an unanswered M-Pesa prompt is not counted or receipted', async () => {
@@ -133,6 +133,9 @@ test('PayPal sends the donor to approve, then completes on capture', async () =>
   assert.equal((await donation(receiptNumber)).status, 'pending');
   assert.equal(await reconcileByReceipt(receiptNumber), 'completed');
   assert.match((await donation(receiptNumber)).gatewayReference, /^CAP/);
+  // No email address was given, so no receipt email is attempted or logged.
+  const row = await donation(receiptNumber);
+  assert.equal((await db.select().from(emailReceipts).where(eq(emailReceipts.donationId, row.id))).length, 0);
 });
 
 test('a PayPal capture for the wrong amount is not accepted', async () => {
