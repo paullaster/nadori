@@ -53,7 +53,15 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   }
 
   const methods = enabledGateways();
-  const testMode = methods.some((m) => m !== 'google_pay' && gatewayMode(m) === 'sandbox');
+  const payable = methods.filter((m) => m !== 'google_pay');
+  const testMethods = payable.filter((m) => gatewayMode(m) === 'sandbox');
+  const testNotice =
+    testMethods.length === payable.length
+      ? 'Test mode: payments on this site are not real donations yet. Please do not send money.'
+      : `${testMethods.map(gatewayLabel).join(' and ')} is in test mode and does not make a real donation yet. Please do not send money that way. ${payable
+          .filter((m) => !testMethods.includes(m))
+          .map(gatewayLabel)
+          .join(' and ')} payments are real.`;
 
   return (
     <html
@@ -63,9 +71,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     >
       <body className="min-h-dvh bg-[var(--surface-canvas)] text-[var(--text-primary)] font-sans antialiased">
         <PreferencesProvider campaigns={campaigns} methods={methods}>
-          {testMode && (
+          {testMethods.length > 0 && (
             <p role="alert" className="no-print bg-amber-300 px-4 py-2 text-center text-sm font-semibold text-black">
-              Test mode: payments on this site are not real donations yet. Please do not send money.
+              {testNotice}
             </p>
           )}
           <SiteHeader />
